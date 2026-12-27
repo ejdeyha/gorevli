@@ -325,7 +325,7 @@ window.TrackerApp.Modules.duolingo = (function () {
         ${duo.logs.length ? `
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Tarih</th><th>Dil</th><th>Tür</th><th>Detay</th><th>Puan</th></tr></thead>
+              <thead><tr><th>Tarih</th><th>Dil</th><th>Tür</th><th>Detay</th><th>Puan</th><th>Aksiyon</th></tr></thead>
               <tbody>
                 ${duo.logs.slice(0, 30).map((l) => `
                   <tr>
@@ -334,6 +334,12 @@ window.TrackerApp.Modules.duolingo = (function () {
                     <td><span class="badge badge-muted">${C.escapeHtml(l.kind)}</span></td>
                     <td>${C.escapeHtml(l.detail)}</td>
                     <td class="${l.points >= 0 ? 'text-green' : 'text-red'}"><strong>${C.formatPoints(l.points, true)}</strong></td>
+                    <td>
+                      <div class="flex gap-2">
+                        <button class="btn btn-amber btn-xs" data-duo-undo="${l.id}" title="Puanı ve Kaydı Geri Al">↩️ Geri Al</button>
+                        <button class="btn btn-danger btn-xs" data-duo-del="${l.id}" title="Sadece Kaydı Sil">🗑️</button>
+                      </div>
+                    </td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -437,6 +443,29 @@ window.TrackerApp.Modules.duolingo = (function () {
 
     // Monthly goal
     container.querySelector('#duo-btn-monthly').onclick = () => logMonthlyGoal(langSelect.value);
+
+    // Undo / Delete Duolingo logs
+    container.querySelectorAll('[data-duo-undo]').forEach((b) => {
+      b.onclick = () => {
+        const idx = duo.logs.findIndex((x) => x.id === b.dataset.duoUndo);
+        if (idx === -1) return;
+        const l = duo.logs[idx];
+        state.balance = C.round2(state.balance - (l.points || 0));
+        duo.stats.earnedPoints = Math.max(0, C.round2((duo.stats.earnedPoints || 0) - (l.points || 0)));
+        duo.logs.splice(idx, 1);
+        S.save();
+        UI.toast(`Duolingo kaydı geri alındı (${C.formatPoints(-(l.points || 0), true)})`, 'warning');
+        window.TrackerApp.App.refresh();
+      };
+    });
+    container.querySelectorAll('[data-duo-del]').forEach((b) => {
+      b.onclick = () => {
+        duo.logs = duo.logs.filter((x) => x.id !== b.dataset.duoDel);
+        S.save();
+        UI.toast('Kayıt silindi.', 'info');
+        window.TrackerApp.App.refresh();
+      };
+    });
   }
 
   return {
