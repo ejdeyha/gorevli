@@ -723,6 +723,7 @@ window.TrackerApp.Modules.mobileGames = (function () {
               <th>Oynanan Süre</th>
               <th>Bitiş Tarihi</th>
               <th>Kazanılan Puan</th>
+              <th>Aksiyon</th>
             </tr>
           </thead>
           <tbody>
@@ -734,12 +735,41 @@ window.TrackerApp.Modules.mobileGames = (function () {
                 <td>${C.formatHours(c.hoursPlayed || 0)}</td>
                 <td>${C.formatDateTR(c.dateStr || c.finishedAt)}</td>
                 <td class="text-green"><strong>+${C.formatPoints(c.earnedPoints)}</strong></td>
+                <td>
+                  <div class="flex gap-2">
+                    <button class="btn btn-amber btn-xs" data-arch-undo="${c.id}" title="Arşivden Çıkar & Puanı Geri Al">↩️ Geri Al</button>
+                    <button class="btn btn-danger btn-xs" data-arch-del="${c.id}" title="Sadece Arşivden Sil">🗑️</button>
+                  </div>
+                </td>
               </tr>
             `).join('')}
           </tbody>
         </table>
       </div>
     `;
+
+    const state = S.getState();
+    el.querySelectorAll('[data-arch-undo]').forEach((b) => {
+      b.onclick = () => {
+        const idx = state.mobileGames.completed.findIndex((x) => x.id === b.dataset.archUndo);
+        if (idx === -1) return;
+        const c = state.mobileGames.completed[idx];
+        state.balance = C.round2(state.balance - (c.earnedPoints || 0));
+        state.mobileGames.stats.earnedPoints = Math.max(0, C.round2((state.mobileGames.stats.earnedPoints || 0) - (c.earnedPoints || 0)));
+        state.mobileGames.completed.splice(idx, 1);
+        S.save();
+        UI.toast(`${c.name} arşivden geri alındı (-${C.formatPoints(c.earnedPoints)}).`, 'warning');
+        window.TrackerApp.App.refresh();
+      };
+    });
+    el.querySelectorAll('[data-arch-del]').forEach((b) => {
+      b.onclick = () => {
+        state.mobileGames.completed = state.mobileGames.completed.filter((x) => x.id !== b.dataset.archDel);
+        S.save();
+        UI.toast('Arşiv kaydı silindi.', 'info');
+        window.TrackerApp.App.refresh();
+      };
+    });
   }
 
   return {
