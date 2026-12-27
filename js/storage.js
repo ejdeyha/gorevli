@@ -144,14 +144,24 @@ window.TrackerApp.Storage = (function () {
   function deleteTransaction(txId, revertBalance) {
     const s = getState();
     const idx = s.transactions.findIndex((t) => t.id === txId);
-    if (idx === -1) return false;
+    if (idx === -1) return null;
     const tx = s.transactions[idx];
     if (revertBalance) {
       s.balance = C.round2(s.balance - tx.points);
     }
     s.transactions.splice(idx, 1);
     save();
-    return true;
+    return tx;
+  }
+
+  function undoLastTransaction() {
+    const s = getState();
+    if (!s.transactions || !s.transactions.length) return null;
+    const tx = s.transactions[0];
+    s.balance = C.round2(s.balance - tx.points);
+    s.transactions.shift();
+    save();
+    return tx;
   }
 
   function getTodaySummary() {
@@ -213,6 +223,7 @@ window.TrackerApp.Storage = (function () {
     subscribe,
     addTransaction,
     deleteTransaction,
+    undoLastTransaction,
     getTodaySummary,
     exportJSON,
     importJSON,
