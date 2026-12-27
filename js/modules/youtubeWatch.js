@@ -116,15 +116,21 @@ window.TrackerApp.Modules.youtubeWatch = (function () {
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>Tarih</th><th>Süre</th><th>Not</th><th>Maliyet</th></tr>
+                <tr><th>Tarih</th><th>Süre</th><th>Not</th><th>Maliyet</th><th>Aksiyon</th></tr>
               </thead>
               <tbody>
                 ${yt.logs.slice(0, 30).map((l) => `
                   <tr>
                     <td>${C.formatDateTR(l.dateStr)}</td>
-                    <td><strong>${C.formatHours(l.hours)}</strong></td>
+                    <td><strong>${l.minutes ? C.formatMinutes(l.minutes) : C.formatHours(l.hours)}</strong></td>
                     <td>${C.escapeHtml(l.note || '-')}</td>
                     <td>${l.usedInventory ? '<span class="badge badge-green">Envanter (0 P)</span>' : `<span class="text-red"><strong>${C.formatPoints(l.pointsDelta)}</strong></span>`}</td>
+                    <td>
+                      <div class="flex gap-2">
+                        <button class="btn btn-amber btn-xs" data-yt-undo="${l.id}" title="Süreyi ve Puanı/Hakkı Geri Al">↩️ Geri Al</button>
+                        <button class="btn btn-danger btn-xs" data-yt-del="${l.id}" title="Sadece Kaydı Sil">🗑️</button>
+                      </div>
+                    </td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -174,6 +180,34 @@ window.TrackerApp.Modules.youtubeWatch = (function () {
         window.TrackerApp.App.refresh();
       }
     };
+
+    container.querySelectorAll('[data-yt-undo]').forEach((b) => {
+      b.onclick = () => {
+        const idx = yt.logs.findIndex((x) => x.id === b.dataset.ytUndo);
+        if (idx === -1) return;
+        const l = yt.logs[idx];
+        yt.stats.totalHours = Math.max(0, C.round2((yt.stats.totalHours || 0) - (l.hours || 0)));
+        if (l.usedInventory) {
+          const mins = l.minutes || C.hoursToMinutes(l.hours);
+          state.inventory.entertainmentWatch = Math.round((state.inventory.entertainmentWatch || 0) + mins);
+        } else if (l.pointsDelta < 0) {
+          yt.stats.spentPoints = Math.max(0, C.round2((yt.stats.spentPoints || 0) - Math.abs(l.pointsDelta)));
+          state.balance = C.round2(state.balance - l.pointsDelta);
+        }
+        yt.logs.splice(idx, 1);
+        S.save();
+        UI.toast('YouTube kaydı geri alındı!', 'warning');
+        window.TrackerApp.App.refresh();
+      };
+    });
+    container.querySelectorAll('[data-yt-del]').forEach((b) => {
+      b.onclick = () => {
+        yt.logs = yt.logs.filter((x) => x.id !== b.dataset.ytDel);
+        S.save();
+        UI.toast('Kayıt silindi.', 'info');
+        window.TrackerApp.App.refresh();
+      };
+    });
   }
 
   return { render, logWatchSession };
