@@ -203,7 +203,7 @@ window.TrackerApp.App = (function () {
         ${recent.length ? `
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Tarih</th><th>Görevli</th><th>İşlem</th><th>Puan</th></tr></thead>
+              <thead><tr><th>Tarih</th><th>Görevli</th><th>İşlem</th><th>Puan</th><th>Aksiyon</th></tr></thead>
               <tbody>
                 ${recent.map((tx) => `
                   <tr>
@@ -211,6 +211,12 @@ window.TrackerApp.App = (function () {
                     <td><span class="badge badge-muted">${C.escapeHtml(tx.moduleLabel)}</span></td>
                     <td>${C.escapeHtml(tx.description)}</td>
                     <td class="${tx.points > 0 ? 'text-green' : tx.points < 0 ? 'text-red' : 'text-muted'}"><strong>${C.formatPoints(tx.points, true)}</strong></td>
+                    <td>
+                      <div class="flex gap-2">
+                        <button class="btn btn-amber btn-xs" data-dash-undo="${tx.id}" title="Bakiyeyi Düzelt & Geri Al">↩️ Geri Al</button>
+                        <button class="btn btn-danger btn-xs" data-dash-del="${tx.id}" title="Sadece Kaydı Sil">🗑️</button>
+                      </div>
+                    </td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -225,6 +231,24 @@ window.TrackerApp.App = (function () {
     container.querySelector('#dash-go-hist').onclick = () => navigate('history');
     container.querySelectorAll('.dash-card').forEach((card) => {
       card.onclick = () => navigate(card.dataset.nav);
+    });
+    container.querySelectorAll('[data-dash-undo]').forEach((b) => {
+      b.onclick = () => {
+        const tx = S.deleteTransaction(b.dataset.dashUndo, true);
+        if (tx) {
+          UI.toast(`Geri alındı: ${tx.description} (${C.formatPoints(-tx.points, true)})`, 'warning');
+          refresh();
+        }
+      };
+    });
+    container.querySelectorAll('[data-dash-del]').forEach((b) => {
+      b.onclick = () => {
+        const tx = S.deleteTransaction(b.dataset.dashDel, false);
+        if (tx) {
+          UI.toast('Kayıt defterden silindi (bakiye değişmedi).', 'info');
+          refresh();
+        }
+      };
     });
   }
 
@@ -283,7 +307,10 @@ window.TrackerApp.App = (function () {
                   <td>${C.escapeHtml(tx.description)}</td>
                   <td class="${tx.points > 0 ? 'text-green' : tx.points < 0 ? 'text-red' : 'text-muted'}"><strong>${C.formatPoints(tx.points, true)}</strong></td>
                   <td>
-                    <button class="btn btn-danger btn-xs" data-undo="${tx.id}">↩️ Geri Al / Sil</button>
+                    <div class="flex gap-2">
+                      <button class="btn btn-amber btn-xs" data-undo-rev="${tx.id}" title="Bakiyeyi Düzelt & Geri Al">↩️ Geri Al</button>
+                      <button class="btn btn-danger btn-xs" data-undo-del="${tx.id}" title="Sadece Kaydı Sil">🗑️ Sil</button>
+                    </div>
                   </td>
                 </tr>
               `).join('')}
@@ -296,38 +323,22 @@ window.TrackerApp.App = (function () {
     container.querySelector('#hist-mod').onchange = (e) => { historyFilterModule = e.target.value; renderHistory(container); };
     container.querySelector('#hist-search').oninput = (e) => { historySearch = e.target.value; renderHistory(container); };
 
-    container.querySelectorAll('[data-undo]').forEach((b) => {
+    container.querySelectorAll('[data-undo-rev]').forEach((b) => {
       b.onclick = () => {
-        const tx = state.transactions.find((t) => t.id === b.dataset.undo);
-        if (!tx) return;
-        UI.openModal({
-          title: 'İşlemi Geri Al / Sil',
-          bodyHtml: `
-            <p style="margin-top:0;"><strong>${C.escapeHtml(tx.description)}</strong> (${C.formatPoints(tx.points, true)}) kaydını nasıl silmek istersin?</p>
-            <p class="help-text">"Geri Al (Bakiyeyi Düzelt)" seçeneği puan etkisini bakiyenden tersine çevirir.</p>
-          `,
-          buttons: [
-            { label: 'İptal', cls: 'btn' },
-            {
-              label: 'Sadece Kaydı Sil',
-              cls: 'btn btn-amber',
-              onClick: () => {
-                S.deleteTransaction(tx.id, false);
-                UI.toast('Kayıt defterden silindi.', 'info');
-                refresh();
-              }
-            },
-            {
-              label: 'Geri Al (Bakiyeyi Düzelt)',
-              cls: 'btn btn-danger',
-              onClick: () => {
-                S.deleteTransaction(tx.id, true);
-                UI.toast('İşlem geri alındı ve bakiye güncellendi.', 'success');
-                refresh();
-              }
-            }
-          ]
-        });
+        const tx = S.deleteTransaction(b.dataset.undoRev, true);
+        if (tx) {
+          UI.toast(`Geri alındı: ${tx.description} (${C.formatPoints(-tx.points, true)})`, 'warning');
+          refresh();
+        }
+      };
+    });
+    container.querySelectorAll('[data-undo-del]').forEach((b) => {
+      b.onclick = () => {
+        const tx = S.deleteTransaction(b.dataset.undoDel, false);
+        if (tx) {
+          UI.toast('Kayıt defterden silindi (bakiye değişmedi).', 'info');
+          refresh();
+        }
       };
     });
   }
@@ -526,6 +537,18 @@ window.TrackerApp.App = (function () {
 
     // Topbar actions
     document.getElementById('btn-quick-daily').onclick = () => navigate('dailyLog');
+    const quickUndoBtn = document.getElementById('btn-quick-undo');
+    if (quickUndoBtn) {
+      quickUndoBtn.onclick = () => {
+        const tx = S.undoLastTransaction();
+        if (!tx) {
+          UI.toast('Geri alınacak işlem yok.', 'info');
+          return;
+        }
+        UI.toast(`Son işlem geri alındı: ${tx.description} (${C.formatPoints(-tx.points, true)})`, 'warning');
+        refresh();
+      };
+    }
     document.getElementById('btn-cloud-sync').onclick = () => {
       if (window.TrackerApp.Cloud) window.TrackerApp.Cloud.openCloudModal();
     };
