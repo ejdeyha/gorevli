@@ -529,6 +529,12 @@ window.TrackerApp.App = (function () {
     document.getElementById('btn-cloud-sync').onclick = () => {
       if (window.TrackerApp.Cloud) window.TrackerApp.Cloud.openCloudModal();
     };
+    const logoutBtn = document.getElementById('btn-logout');
+    if (logoutBtn) {
+      logoutBtn.onclick = () => {
+        if (window.TrackerApp.Cloud) window.TrackerApp.Cloud.logout();
+      };
+    }
     document.getElementById('btn-audio-toggle').onclick = () => {
       const enabled = AudioFX.toggle();
       updateTopbar();
