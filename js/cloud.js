@@ -1,58 +1,156 @@
 window.TrackerApp = window.TrackerApp || {};
 
 window.TrackerApp.Cloud = (function () {
-  const CLOUD_CFG_KEY = 'gorevli_cloud_config_v1';
-  const TABLE_NAME = 'gorevli_sync';
-  const DEFAULT_URL = 'https://vyotengmwcioudxdbono.supabase.co';
-  const DEFAULT_KEY = 'sb_publishable_YjIO6DdyidozHnYsDcwGPQ_DIvqeWqa';
+  const SUPABASE_URL = 'https://vyotengmwcioudxdbono.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_YjIO6DdyidozHnYsDcwGPQ_DIvqeWqa';
+  const AUTH_STORAGE_KEY = 'gorevli_auth_session_v1';
 
   let pushTimer = null;
   let isSyncing = false;
   let lastStatus = 'idle'; // 'idle' | 'syncing' | 'synced' | 'error'
   let lastSyncAt = null;
   let suppressAutoPush = false;
+  let activePassHash = null;
+  let activeUsername = '';
 
-  function getConfig() {
+  // Pure-JS SHA-256 so hashing works identically on both file:// and https://
+  function sha256Hex(ascii) {
+    function rightRotate(value, amount) {
+      return (value >>> amount) | (value << (32 - amount));
+    }
+    const maxWord = Math.pow(2, 32);
+    const words = [];
+    const utf8 = unescape(encodeURIComponent(ascii));
+    const asciiBitLength = utf8.length * 8;
+    const hash = [
+      0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+      0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
+    ];
+    const k = [
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+    ];
+
+    let msg = utf8 + '\x80';
+    while ((msg.length % 64) - 56) msg += '\x00';
+    for (let i = 0; i < msg.length; i++) {
+      const j = msg.charCodeAt(i);
+      words[i >> 2] |= j << (((3 - i) % 4) * 8);
+    }
+    words[words.length] = (asciiBitLength / maxWord) | 0;
+    words[words.length] = asciiBitLength;
+
+    for (let j = 0; j < words.length;) {
+      const w = words.slice(j, (j += 16));
+      const oldHash = hash.slice(0);
+      for (let i = 0; i < 64; i++) {
+        const w15 = w[i - 15], w2 = w[i - 2];
+        const a = hash[0], e = hash[4];
+        const temp1 = hash[7] +
+          (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25)) +
+          ((e & hash[5]) ^ (~e & hash[6])) +
+          k[i] +
+          (w[i] = i < 16 ? w[i] : (
+            w[i - 16] +
+            (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3)) +
+            w[i - 7] +
+            (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))
+          ) | 0);
+        const temp2 = (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) +
+          ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+        hash.unshift((temp1 + temp2) | 0);
+        hash[4] = (hash[4] + temp1) | 0;
+        hash.pop();
+      }
+      for (let i = 0; i < 8; i++) hash[i] = (hash[i] + oldHash[i]) | 0;
+    }
+
+    let result = '';
+    for (let i = 0; i < 8; i++) {
+      for (let j = 3; j >= 0; j--) {
+        const b = (hash[i] >> (j * 8)) & 255;
+        result += (b < 16 ? '0' : '') + b.toString(16);
+      }
+    }
+    return result;
+  }
+
+  function computeAuthHash(username, password) {
+    return sha256Hex(`${String(username || '').trim().toLowerCase()}:${String(password || '')}:gorevli-auth-v1`);
+  }
+
+  function loadStoredSession() {
     try {
-      const raw = localStorage.getItem(CLOUD_CFG_KEY);
-      if (!raw) return { url: DEFAULT_URL, anonKey: DEFAULT_KEY, syncKey: '', autoSync: true };
+      const raw = localStorage.getItem(AUTH_STORAGE_KEY) || sessionStorage.getItem(AUTH_STORAGE_KEY);
+      if (!raw) return null;
       const parsed = JSON.parse(raw);
-      return {
-        url: (parsed.url || DEFAULT_URL).trim().replace(/\/+$/, ''),
-        anonKey: (parsed.anonKey || DEFAULT_KEY).trim(),
-        syncKey: (parsed.syncKey || '').trim(),
-        autoSync: parsed.autoSync !== false
-      };
-    } catch (e) {
-      return { url: DEFAULT_URL, anonKey: DEFAULT_KEY, syncKey: '', autoSync: true };
+      if (parsed && parsed.hash && parsed.hash.length === 64) {
+        return parsed;
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function saveStoredSession(username, hash, remember) {
+    const payload = JSON.stringify({ username, hash });
+    if (remember) {
+      localStorage.setItem(AUTH_STORAGE_KEY, payload);
+      sessionStorage.removeItem(AUTH_STORAGE_KEY);
+    } else {
+      sessionStorage.setItem(AUTH_STORAGE_KEY, payload);
+      localStorage.removeItem(AUTH_STORAGE_KEY);
     }
   }
 
-  function saveConfig(cfg) {
-    const clean = {
-      url: (cfg.url || '').trim().replace(/\/+$/, ''),
-      anonKey: (cfg.anonKey || '').trim(),
-      syncKey: (cfg.syncKey || '').trim(),
-      autoSync: cfg.autoSync !== false
-    };
-    localStorage.setItem(CLOUD_CFG_KEY, JSON.stringify(clean));
-    updateIndicator();
-    return clean;
+  function clearStoredSession() {
+    localStorage.removeItem(AUTH_STORAGE_KEY);
+    sessionStorage.removeItem(AUTH_STORAGE_KEY);
   }
 
-  function isConfigured() {
-    const c = getConfig();
-    return !!(c.url && c.anonKey && c.syncKey);
+  function isAuthenticated() {
+    return !!activePassHash;
+  }
+
+  function rpcHeaders() {
+    return {
+      apikey: SUPABASE_KEY,
+      'Content-Type': 'application/json'
+    };
+  }
+
+  async function callRpc(fnName, body) {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fnName}`, {
+      method: 'POST',
+      headers: rpcHeaders(),
+      body: JSON.stringify(body)
+    });
+    const text = await res.text();
+    let json = null;
+    try { json = text ? JSON.parse(text) : null; } catch (e) {}
+    if (!res.ok) {
+      const msg = (json && (json.message || json.error)) || `HTTP ${res.status}`;
+      const err = new Error(msg);
+      err.status = res.status;
+      err.code = json && json.code;
+      throw err;
+    }
+    return json;
   }
 
   function updateIndicator() {
     const btn = document.getElementById('btn-cloud-sync');
     if (!btn) return;
-    if (!isConfigured()) {
+    if (!activePassHash) {
       btn.textContent = '☁️';
       btn.style.borderColor = '';
       btn.style.color = '';
-      btn.title = 'Bulut Senkronizasyonu (Kurulmadı — Tıkla)';
+      btn.title = 'Bulut Senkronizasyonu';
       return;
     }
     if (lastStatus === 'syncing') {
@@ -64,35 +162,22 @@ window.TrackerApp.Cloud = (function () {
       btn.textContent = '☁️!';
       btn.style.borderColor = 'var(--red)';
       btn.style.color = 'var(--red)';
-      btn.title = 'Bulut senkronizasyon hatası — Ayarları kontrol et';
+      btn.title = 'Bulut senkron hatası (çevrimdışı olabilirsin)';
     } else {
       btn.textContent = '☁️✓';
       btn.style.borderColor = 'var(--green)';
       btn.style.color = 'var(--green)';
       const timeStr = lastSyncAt ? window.TrackerApp.Config.formatDateTimeTR(lastSyncAt) : 'Hazır';
-      btn.title = `Bulut Senkron Aktif (Son: ${timeStr})`;
+      btn.title = `Bulut Senkron Aktif (${activeUsername}) — Son: ${timeStr}`;
     }
-  }
-
-  function headers(cfg, extra) {
-    const h = {
-      apikey: cfg.anonKey,
-      'Content-Type': 'application/json'
-    };
-    if (cfg.anonKey && cfg.anonKey.startsWith('eyJ')) {
-      h.Authorization = 'Bearer ' + cfg.anonKey;
-    }
-    return Object.assign(h, extra || {});
   }
 
   async function pushToCloud(opts) {
-    if (!isConfigured()) return { ok: false, error: 'Bulut ayarları eksik.' };
-    if (isSyncing && !(opts && opts.force)) return { ok: false, error: 'Senkronizasyon zaten sürüyor.' };
+    if (!activePassHash) return { ok: false, error: 'Oturum açık değil.' };
+    if (isSyncing && !(opts && opts.force)) return { ok: false, error: 'Senkron sürüyor.' };
 
-    const cfg = getConfig();
     const S = window.TrackerApp.Storage;
     const state = S.getState();
-    const nowIso = new Date().toISOString();
     state.lastModified = Date.now();
 
     isSyncing = true;
@@ -100,22 +185,10 @@ window.TrackerApp.Cloud = (function () {
     updateIndicator();
 
     try {
-      const endpoint = `${cfg.url}/rest/v1/${TABLE_NAME}`;
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: headers(cfg, { Prefer: 'resolution=merge-duplicates,return=minimal' }),
-        body: JSON.stringify({
-          sync_key: cfg.syncKey,
-          data: state,
-          updated_at: nowIso
-        })
+      await callRpc('gorevli_push', {
+        p_pass_hash: activePassHash,
+        p_data: state
       });
-
-      if (!res.ok) {
-        const errText = await res.text().catch(() => '');
-        throw new Error(`HTTP ${res.status}: ${errText.slice(0, 140)}`);
-      }
-
       lastStatus = 'synced';
       lastSyncAt = Date.now();
       isSyncing = false;
@@ -126,53 +199,44 @@ window.TrackerApp.Cloud = (function () {
       isSyncing = false;
       updateIndicator();
       console.error('Cloud push error:', err);
-      return { ok: false, error: err.message || 'Bağlantı hatası' };
+      return { ok: false, error: err.message, unauthorized: err.code === '42501' || (err.message || '').includes('UNAUTHORIZED') };
     }
   }
 
   async function pullFromCloud(opts) {
-    if (!isConfigured()) return { ok: false, error: 'Bulut ayarları eksik.' };
-    const cfg = getConfig();
-    const S = window.TrackerApp.Storage;
+    const passHash = (opts && opts.passHash) || activePassHash;
+    if (!passHash) return { ok: false, error: 'Oturum açık değil.' };
 
+    const S = window.TrackerApp.Storage;
     isSyncing = true;
     lastStatus = 'syncing';
     updateIndicator();
 
     try {
-      const encodedKey = encodeURIComponent(cfg.syncKey);
-      const endpoint = `${cfg.url}/rest/v1/${TABLE_NAME}?sync_key=eq.${encodedKey}&select=data,updated_at`;
-      const res = await fetch(endpoint, {
-        method: 'GET',
-        headers: headers(cfg)
-      });
+      const result = await callRpc('gorevli_pull', { p_pass_hash: passHash });
 
-      if (!res.ok) {
-        const errText = await res.text().catch(() => '');
-        throw new Error(`HTTP ${res.status}: ${errText.slice(0, 140)}`);
-      }
-
-      const rows = await res.json();
-      if (!Array.isArray(rows) || rows.length === 0) {
-        // Cloud has no record yet -> if autoInit, push current local data up!
+      if (!result || result.empty || !result.data) {
         lastStatus = 'synced';
         lastSyncAt = Date.now();
         isSyncing = false;
         updateIndicator();
         if (opts && opts.pushIfEmpty) {
-          return await pushToCloud({ force: true });
+          activePassHash = passHash;
+          await pushToCloud({ force: true });
         }
         return { ok: true, empty: true };
       }
 
-      const row = rows[0];
-      const remoteData = row.data;
-      const remoteTs = (remoteData && remoteData.lastModified) || (row.updated_at ? new Date(row.updated_at).getTime() : 0);
+      const remoteData = result.data;
+      const remoteTs = (remoteData && remoteData.lastModified) || (result.updated_at ? new Date(result.updated_at).getTime() : 0);
       const localState = S.getState();
       const localTs = localState.lastModified || 0;
-
       const forceApply = !!(opts && opts.force);
-      if (forceApply || remoteTs > localTs || (localState.transactions.length === 0 && remoteData && remoteData.transactions && remoteData.transactions.length > 0)) {
+
+      const localHasData = (localState.transactions && localState.transactions.length > 0) || localState.balance !== 0;
+      const remoteHasData = (remoteData.transactions && remoteData.transactions.length > 0) || remoteData.balance !== 0;
+
+      if (forceApply || remoteTs > localTs || (!localHasData && remoteHasData)) {
         suppressAutoPush = true;
         try {
           S.importJSON(JSON.stringify(remoteData));
@@ -187,12 +251,12 @@ window.TrackerApp.Cloud = (function () {
         return { ok: true, applied: true };
       }
 
-      // Local is newer -> push local up if auto
       lastStatus = 'synced';
       lastSyncAt = Date.now();
       isSyncing = false;
       updateIndicator();
       if (localTs > remoteTs && !(opts && opts.noPushBack)) {
+        activePassHash = passHash;
         await pushToCloud({ force: true });
       }
       return { ok: true, applied: false };
@@ -200,180 +264,137 @@ window.TrackerApp.Cloud = (function () {
       lastStatus = 'error';
       isSyncing = false;
       updateIndicator();
-      console.error('Cloud pull error:', err);
-      return { ok: false, error: err.message || 'Bağlantı hatası' };
+      const unauth = err.code === '42501' || (err.message || '').includes('UNAUTHORIZED');
+      return { ok: false, error: err.message, unauthorized: unauth };
     }
   }
 
   function scheduleAutoPush() {
-    if (suppressAutoPush) return;
-    const cfg = getConfig();
-    if (!isConfigured() || !cfg.autoSync) return;
+    if (suppressAutoPush || !activePassHash) return;
     if (pushTimer) clearTimeout(pushTimer);
     pushTimer = setTimeout(() => {
       pushToCloud();
     }, 1500);
   }
 
-  function buildMagicLink() {
-    const cfg = getConfig();
-    if (!isConfigured()) return '';
-    const payload = JSON.stringify({ u: cfg.url, k: cfg.anonKey, s: cfg.syncKey });
-    const b64 = btoa(unescape(encodeURIComponent(payload)));
-    const base = window.location.href.split('#')[0];
-    return `${base}#sync=${b64}`;
+  function showGate(errorMsg) {
+    const gate = document.getElementById('auth-gate');
+    const shell = document.getElementById('app-shell');
+    const errEl = document.getElementById('auth-error');
+    if (shell) shell.style.display = 'none';
+    if (gate) gate.classList.remove('hidden');
+    if (errEl) {
+      if (errorMsg) {
+        errEl.textContent = errorMsg;
+        errEl.classList.remove('hidden');
+      } else {
+        errEl.classList.add('hidden');
+      }
+    }
   }
 
-  function checkMagicLinkHash() {
-    const hash = window.location.hash || '';
-    if (!hash.startsWith('#sync=')) return false;
-    try {
-      const b64 = hash.slice(6);
-      const json = decodeURIComponent(escape(atob(b64)));
-      const parsed = JSON.parse(json);
-      if (parsed && parsed.u && parsed.k && parsed.s) {
-        saveConfig({ url: parsed.u, anonKey: parsed.k, syncKey: parsed.s, autoSync: true });
-        // Clear sensitive hash from URL bar immediately
-        if (window.history && window.history.replaceState) {
-          window.history.replaceState(null, '', window.location.pathname + window.location.search);
-        } else {
-          window.location.hash = '';
-        }
-        return true;
-      }
-    } catch (e) {
-      console.error('Magic link parse error:', e);
-    }
-    return false;
+  function unlockApp() {
+    const gate = document.getElementById('auth-gate');
+    const shell = document.getElementById('app-shell');
+    if (gate) gate.classList.add('hidden');
+    if (shell) shell.style.display = '';
+    updateIndicator();
+    if (window.TrackerApp.App) window.TrackerApp.App.refresh();
+  }
+
+  function logout() {
+    activePassHash = null;
+    activeUsername = '';
+    clearStoredSession();
+    showGate('');
+    const passIn = document.getElementById('auth-pass');
+    if (passIn) passIn.value = '';
   }
 
   function openCloudModal() {
     const C = window.TrackerApp.Config;
     const UI = window.TrackerApp.UI;
-    const cfg = getConfig();
-
-    const sqlSnippet = `create table if not exists public.gorevli_sync (
-  sync_key text primary key,
-  data jsonb not null,
-  updated_at timestamptz default now()
-);
-alter table public.gorevli_sync enable row level security;
-create policy "gorevli_rw" on public.gorevli_sync
-  for all using (true) with check (true);`;
 
     UI.openModal({
-      title: '☁️ Bulut Senkronizasyonu (Supabase)',
-      large: true,
+      title: '☁️ Bulut Senkronizasyonu & Güvenlik',
       bodyHtml: `
-        <p class="help-text" style="margin-top:0;">
-          Telefon ve bilgisayar arasında otomatik veri eşitleme için ücretsiz <strong>Supabase</strong> projeni bağla.
-          ${lastSyncAt ? `<br>Son senkron: <strong class="text-green">${C.formatDateTimeTR(lastSyncAt)}</strong>` : ''}
-        </p>
+        <div class="preview-box success mb-3">
+          <span>Aktif Hesap: <strong>${C.escapeHtml(activeUsername || 'ejdeyha')}</strong></span>
+          <span class="badge badge-green">${lastSyncAt ? 'Son: ' + C.formatDateTimeTR(lastSyncAt) : 'Bağlı'}</span>
+        </div>
 
-        <div class="form-group">
-          <label>Supabase Project URL</label>
-          <input type="url" id="cl-url" value="${C.escapeHtml(cfg.url)}" placeholder="https://xxxxxxxxxxxx.supabase.co">
+        <div class="flex flex-wrap gap-2 mb-4">
+          <button type="button" class="btn btn-primary btn-sm" id="cl-sync-now">🔄 Şimdi Eşitle</button>
+          <button type="button" class="btn btn-success btn-sm" id="cl-pull-force">⬇️ Buluttan Çek</button>
+          <button type="button" class="btn btn-amber btn-sm" id="cl-push-force">⬆️ Buluta Gönder</button>
+          <button type="button" class="btn btn-danger btn-sm" id="cl-logout-btn">🔒 Kilitle / Çıkış</button>
         </div>
-        <div class="form-group">
-          <label>Supabase Anon (Public) Key</label>
-          <input type="text" id="cl-key" value="${C.escapeHtml(cfg.anonKey)}" placeholder="eyJhbGciOiJIUzI1NiIs...">
-        </div>
-        <div class="form-row">
+
+        <div style="border-top:1px solid var(--border);padding-top:14px;">
+          <h4 style="margin:0 0 10px;font-size:14px;color:var(--cyan);">🔑 Giriş Bilgilerini Değiştir</h4>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Kullanıcı Adı</label>
+              <input type="text" id="cl-new-user" value="${C.escapeHtml(activeUsername || 'ejdeyha')}">
+            </div>
+            <div class="form-group">
+              <label>Mevcut Şifre</label>
+              <input type="password" id="cl-old-pass" placeholder="Mevcut şifren">
+            </div>
+          </div>
           <div class="form-group">
-            <label>Kişisel Senkron Anahtarı (Gizli PIN / Kelime)</label>
-            <input type="text" id="cl-sync" value="${C.escapeHtml(cfg.syncKey)}" placeholder="Örn: mert-gorevli-2026-gizli">
-            <span class="help-text">Telefon ve PC'de aynı anahtarı girerek verilerini eşlersin.</span>
+            <label>Yeni Şifre (En az 6 karakter)</label>
+            <input type="password" id="cl-new-pass" placeholder="Yeni şifren">
           </div>
-          <div class="form-group" style="justify-content:center;">
-            <label class="flex items-center gap-2" style="cursor:pointer;margin-top:14px;">
-              <input type="checkbox" id="cl-auto" ${cfg.autoSync ? 'checked' : ''} style="width:auto;">
-              <span>Her değişiklikte otomatik kaydet</span>
-            </label>
-          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="cl-change-pass-btn">Şifreyi Güncelle</button>
         </div>
-
-        <div class="flex flex-wrap gap-2 mb-3">
-          <button type="button" class="btn btn-success btn-sm" id="cl-btn-save-sync">💾 Kaydet & Senkronize Et</button>
-          <button type="button" class="btn btn-primary btn-sm" id="cl-btn-pull">⬇️ Buluttan Çek (Üzerine Yaz)</button>
-          <button type="button" class="btn btn-amber btn-sm" id="cl-btn-push">⬆️ Buluta Gönder (Üzerine Yaz)</button>
-          <button type="button" class="btn btn-sm" id="cl-btn-magic">🔗 Telefon Kurulum Linki Kopyala</button>
-        </div>
-
-        <details style="background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;">
-          <summary style="cursor:pointer;font-weight:600;color:var(--cyan);font-size:12.5px;">📋 Supabase Tablo Kurulum SQL Kodu (İlk kurulumda 1 kez çalıştır)</summary>
-          <pre id="cl-sql-code" style="margin:10px 0 8px;padding:10px;background:#070a0f;border-radius:6px;overflow-x:auto;font-size:11.5px;color:#a5f3fc;">${C.escapeHtml(sqlSnippet)}</pre>
-          <button type="button" class="btn btn-xs" id="cl-btn-copy-sql">SQL Kodunu Kopyala</button>
-        </details>
       `,
       onOpen: ({ bodyEl }) => {
-        function readForm() {
-          return saveConfig({
-            url: bodyEl.querySelector('#cl-url').value,
-            anonKey: bodyEl.querySelector('#cl-key').value,
-            syncKey: bodyEl.querySelector('#cl-sync').value,
-            autoSync: bodyEl.querySelector('#cl-auto').checked
-          });
-        }
-
-        bodyEl.querySelector('#cl-btn-save-sync').onclick = async () => {
-          const c = readForm();
-          if (!c.url || !c.anonKey || !c.syncKey) {
-            UI.toast('URL, Anon Key ve Senkron Anahtarı alanlarının tümünü doldur.', 'danger');
-            return;
-          }
-          UI.toast('Bulut bağlantısı test ediliyor...', 'info', 2000);
+        bodyEl.querySelector('#cl-sync-now').onclick = async () => {
           const res = await pullFromCloud({ pushIfEmpty: true });
-          if (res.ok) {
-            UI.toast(res.applied ? 'Buluttaki güncel veriler çekildi!' : 'Bağlantı başarılı ve bulutla eşitlendi!', 'success');
-            UI.closeModal();
-          } else {
-            UI.toast('Bağlantı hatası: ' + res.error, 'danger', 5000);
-          }
+          if (res.ok) UI.toast(res.applied ? 'Buluttaki güncel veriler çekildi!' : 'Veriler bulutla eşitlendi!', 'success');
+          else UI.toast('Eşitleme hatası: ' + res.error, 'danger');
         };
-
-        bodyEl.querySelector('#cl-btn-pull').onclick = async () => {
-          readForm();
-          if (!isConfigured()) { UI.toast('Önce bağlantı bilgilerini gir.', 'danger'); return; }
+        bodyEl.querySelector('#cl-pull-force').onclick = async () => {
           const res = await pullFromCloud({ force: true, noPushBack: true });
           if (res.ok) {
-            UI.toast(res.empty ? 'Bulutta bu anahtar için henüz kayıt yok.' : 'Buluttaki veriler cihaza yüklendi!', res.empty ? 'warning' : 'success');
+            UI.toast(res.empty ? 'Bulutta henüz kayıt yok.' : 'Buluttaki veriler yüklendi!', res.empty ? 'warning' : 'success');
             if (!res.empty) UI.closeModal();
-          } else {
-            UI.toast('Çekme hatası: ' + res.error, 'danger', 5000);
-          }
+          } else UI.toast('Çekme hatası: ' + res.error, 'danger');
         };
-
-        bodyEl.querySelector('#cl-btn-push').onclick = async () => {
-          readForm();
-          if (!isConfigured()) { UI.toast('Önce bağlantı bilgilerini gir.', 'danger'); return; }
+        bodyEl.querySelector('#cl-push-force').onclick = async () => {
           const res = await pushToCloud({ force: true });
-          if (res.ok) {
-            UI.toast('Bu cihazdaki veriler buluta kaydedildi!', 'success');
-          } else {
-            UI.toast('Gönderme hatası: ' + res.error, 'danger', 5000);
-          }
+          if (res.ok) UI.toast('Bu cihazdaki veriler buluta kaydedildi!', 'success');
+          else UI.toast('Gönderme hatası: ' + res.error, 'danger');
         };
-
-        bodyEl.querySelector('#cl-btn-magic').onclick = () => {
-          readForm();
-          if (!isConfigured()) { UI.toast('Önce URL, Anon Key ve Senkron Anahtarını gir.', 'danger'); return; }
-          const link = buildMagicLink();
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(link).then(() => {
-              UI.toast('Telefon kurulum linki kopyalandı! (Web adresindeyken kopyalayıp telefonda aç.)', 'success', 4500);
-            }).catch(() => {
-              UI.toast('Kopyalanamadı, tarayıcı izin vermedi.', 'warning');
-            });
-          } else {
-            UI.toast('Pano erişimi yok; web sitesi üzerinden kopyala.', 'warning');
-          }
+        bodyEl.querySelector('#cl-logout-btn').onclick = () => {
+          UI.closeModal();
+          logout();
         };
-
-        bodyEl.querySelector('#cl-btn-copy-sql').onclick = () => {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(sqlSnippet).then(() => {
-              UI.toast('SQL kodu kopyalandı!', 'success');
-            });
+        bodyEl.querySelector('#cl-change-pass-btn').onclick = async () => {
+          const newUser = bodyEl.querySelector('#cl-new-user').value.trim();
+          const oldPass = bodyEl.querySelector('#cl-old-pass').value;
+          const newPass = bodyEl.querySelector('#cl-new-pass').value;
+          if (!newUser || !oldPass || newPass.length < 6) {
+            UI.toast('Kullanıcı adı, mevcut şifre ve en az 6 karakterli yeni şifre gir.', 'danger');
+            return;
+          }
+          const oldHash = computeAuthHash(activeUsername || newUser, oldPass);
+          const newHash = computeAuthHash(newUser, newPass);
+          if (oldHash !== activePassHash) {
+            UI.toast('Mevcut şifre hatalı!', 'danger');
+            return;
+          }
+          try {
+            await callRpc('gorevli_change_password', { p_old_hash: oldHash, p_new_hash: newHash });
+            activePassHash = newHash;
+            activeUsername = newUser;
+            const remembered = !!localStorage.getItem(AUTH_STORAGE_KEY);
+            saveStoredSession(newUser, newHash, remembered);
+            UI.toast('Giriş bilgilerin güvenle güncellendi!', 'success');
+            UI.closeModal();
+          } catch (err) {
+            UI.toast('Şifre güncellenemedi: ' + err.message, 'danger');
           }
         };
       },
@@ -381,25 +402,84 @@ create policy "gorevli_rw" on public.gorevli_sync
     });
   }
 
-  async function init() {
-    const fromMagic = checkMagicLinkHash();
-    updateIndicator();
-    if (isConfigured()) {
-      const res = await pullFromCloud({ pushIfEmpty: true });
-      if (fromMagic && res.ok) {
-        window.TrackerApp.UI.toast('Telefon bulut bağlantısı otomatik kuruldu ve veriler eşitlendi!', 'success', 4000);
-      }
+  async function initAuthGate() {
+    const form = document.getElementById('auth-form');
+    const userIn = document.getElementById('auth-user');
+    const passIn = document.getElementById('auth-pass');
+    const remIn = document.getElementById('auth-remember');
+    const submitBtn = document.getElementById('auth-submit-btn');
+
+    if (form) {
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const u = (userIn.value || '').trim();
+        const p = passIn.value || '';
+        if (!u || !p) {
+          showGate('Kullanıcı adı ve şifre girin.');
+          return;
+        }
+        submitBtn.disabled = true;
+        submitBtn.textContent = '🔄 Doğrulanıyor...';
+        const hash = computeAuthHash(u, p);
+        const res = await pullFromCloud({ passHash: hash, pushIfEmpty: true });
+        submitBtn.disabled = false;
+        submitBtn.textContent = '🔓 Giriş Yap & Eşitle';
+
+        if (!res.ok) {
+          if (res.unauthorized) {
+            showGate('Hatalı kullanıcı adı veya şifre!');
+          } else {
+            showGate('Bağlantı hatası: ' + res.error);
+          }
+          return;
+        }
+
+        activePassHash = hash;
+        activeUsername = u;
+        saveStoredSession(u, hash, !!(remIn && remIn.checked));
+        unlockApp();
+        if (window.TrackerApp.UI) {
+          window.TrackerApp.UI.toast(
+            res.applied ? 'Giriş yapıldı ve buluttaki veriler eşitlendi!' : 'Giriş yapıldı ve bulutla senkronize edildi!',
+            'success'
+          );
+        }
+      });
     }
+
+    // Auto-unlock if a valid saved session exists
+    const stored = loadStoredSession();
+    if (stored) {
+      if (userIn) userIn.value = stored.username || '';
+      const res = await pullFromCloud({ passHash: stored.hash, pushIfEmpty: true });
+      if (res.ok) {
+        activePassHash = stored.hash;
+        activeUsername = stored.username || 'ejdeyha';
+        unlockApp();
+        return;
+      }
+      if (res.unauthorized) {
+        clearStoredSession();
+        showGate('Şifre değişmiş veya oturum geçersiz. Tekrar giriş yap.');
+        return;
+      }
+      // Network offline fallback: allow unlocking if stored hash exists locally
+      activePassHash = stored.hash;
+      activeUsername = stored.username || 'ejdeyha';
+      unlockApp();
+      return;
+    }
+
+    showGate('');
   }
 
   return {
-    getConfig,
-    saveConfig,
-    isConfigured,
+    isAuthenticated,
     pushToCloud,
     pullFromCloud,
     scheduleAutoPush,
     openCloudModal,
-    init
+    logout,
+    init: initAuthGate
   };
 })();
