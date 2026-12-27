@@ -381,6 +381,127 @@ window.TrackerApp.Modules.streaming = (function () {
     });
   }
 
+  function openEditShowModal(platformId, itemId) {
+    const plat = S.getState().streaming[platformId];
+    const item = plat && plat.items.find((x) => x.id === itemId);
+    if (!item) return;
+
+    const isSeries = item.type === 'series';
+    let draftSeasons = item.seasons.map((s) => ({
+      seasonNumber: s.seasonNumber,
+      totalEpisodes: s.totalEpisodes,
+      watchedEpisodes: s.watchedEpisodes,
+      completed: !!s.completed
+    }));
+
+    UI.openModal({
+      title: `Yapımı Düzenle — ${item.title}`,
+      large: isSeries,
+      bodyHtml: `
+        <div class="form-group">
+          <label>Dizi / Film Adı *</label>
+          <input type="text" id="st-ed-title" value="${C.escapeHtml(item.title)}">
+        </div>
+        ${isSeries ? `
+          <div class="flex items-center justify-between mb-2">
+            <label style="margin:0;">Sezonlar ve Bölüm Sayıları</label>
+            <button type="button" class="btn btn-primary btn-xs" id="st-ed-add-s">+ Sezon Ekle</button>
+          </div>
+          <div id="st-ed-seasons" class="season-list"></div>
+          <p class="help-text mt-2">Not: Toplam bölüm sayısını arttırdığında o sezon yeniden devam ediyor olarak açılır.</p>
+        ` : ''}
+      `,
+      onOpen: ({ bodyEl }) => {
+        if (!isSeries) return;
+        const listEl = bodyEl.querySelector('#st-ed-seasons');
+
+        function syncDraftFromDom() {
+          listEl.querySelectorAll('.st-ed-row').forEach((row, idx) => {
+            if (!draftSeasons[idx]) return;
+            const tot = Math.max(1, parseInt(row.querySelector('.st-ed-tot').value, 10) || 1);
+            const wat = Math.max(0, Math.min(tot, parseInt(row.querySelector('.st-ed-wat').value, 10) || 0));
+            draftSeasons[idx].totalEpisodes = tot;
+            draftSeasons[idx].watchedEpisodes = wat;
+            draftSeasons[idx].completed = wat >= tot ? draftSeasons[idx].completed : false;
+          });
+        }
+
+        function renderRows() {
+          listEl.innerHTML = draftSeasons.map((s, idx) => `
+            <div class="season-row st-ed-row">
+              <strong>Sezon ${idx + 1}</strong>
+              <div class="flex items-center gap-2 flex-wrap">
+                <label class="help-text" style="margin:0;">İzlenen:</label>
+                <input type="number" class="st-ed-wat" value="${s.watchedEpisodes}" min="0" max="999" style="width:72px;padding:6px 8px;">
+                <label class="help-text" style="margin:0;">Toplam Bölüm:</label>
+                <input type="number" class="st-ed-tot" value="${s.totalEpisodes}" min="1" max="999" style="width:80px;padding:6px 8px;">
+                <button type="button" class="btn btn-danger btn-xs" data-del-s="${idx}" ${draftSeasons.length <= 1 ? 'disabled' : ''} title="Sezonu Sil">🗑️</button>
+              </div>
+            </div>
+          `).join('');
+
+          listEl.querySelectorAll('[data-del-s]').forEach((btn) => {
+            btn.onclick = () => {
+              syncDraftFromDom();
+              const i = parseInt(btn.dataset.delS, 10);
+              if (draftSeasons.length > 1) {
+                draftSeasons.splice(i, 1);
+                renderRows();
+              }
+            };
+          });
+        }
+
+        bodyEl.querySelector('#st-ed-add-s').onclick = () => {
+          syncDraftFromDom();
+          draftSeasons.push({
+            seasonNumber: draftSeasons.length + 1,
+            totalEpisodes: 10,
+            watchedEpisodes: 0,
+            completed: false
+          });
+          renderRows();
+        };
+
+        renderRows();
+      },
+      buttons: [
+        { label: 'İptal', cls: 'btn' },
+        {
+          label: 'Değişiklikleri Kaydet',
+          cls: 'btn btn-success',
+          onClick: ({ bodyEl }) => {
+            const title = bodyEl.querySelector('#st-ed-title').value.trim();
+            if (!title) { UI.toast('Yapım adı boş olamaz.', 'danger'); return false; }
+            item.title = title;
+
+            if (isSeries) {
+              const rows = bodyEl.querySelectorAll('.st-ed-row');
+              item.seasons = Array.from(rows).map((row, idx) => {
+                const tot = Math.max(1, parseInt(row.querySelector('.st-ed-tot').value, 10) || 1);
+                const wat = Math.max(0, Math.min(tot, parseInt(row.querySelector('.st-ed-wat').value, 10) || 0));
+                const prevCompleted = draftSeasons[idx] ? !!draftSeasons[idx].completed : false;
+                return {
+                  seasonNumber: idx + 1,
+                  totalEpisodes: tot,
+                  watchedEpisodes: wat,
+                  completed: prevCompleted && wat >= tot
+                };
+              });
+              if (item.completed && !item.seasons.every((s) => s.completed)) {
+                item.completed = false;
+              }
+            }
+
+            S.save();
+            UI.toast(`${item.title} güncellendi.`, 'success');
+            window.TrackerApp.App.refresh();
+          }
+        }
+      ]
+    });
+  }
+
   function openAddSeasonToShowModal(platformId, itemId) {
     const plat = S.getState().streaming[platformId];
     const item = plat.items.find((x) => x.id === itemId);
@@ -474,7 +595,8 @@ window.TrackerApp.Modules.streaming = (function () {
             </h3>
             <div class="flex items-center gap-2">
               <span class="badge ${item.completed ? 'badge-green' : 'badge-cyan'}">${item.completed ? '✅ Bitti' : (item.type === 'movie' ? 'Film' : `${watchedEps}/${totalEps} Bölüm`)}</span>
-              <button class="btn btn-xs" data-act="hours" data-id="${item.id}" title="İzleme Süresi Ekle">⏱️ ${C.formatHours(item.hoursWatched || 0)}</button>
+              <button class="btn btn-xs" data-act="hours" data-id="${item.id}" title="İzleme Süresi Gir">⏱️ ${C.formatHours(item.hoursWatched || 0)}</button>
+              <button class="btn btn-xs" data-act="edit-show" data-id="${item.id}" title="Dizi/Film ve Bölümleri Düzenle">✏️</button>
               <button class="btn btn-danger btn-xs" data-act="del" data-id="${item.id}" title="Sil">🗑️</button>
             </div>
           </div>
@@ -527,6 +649,9 @@ window.TrackerApp.Modules.streaming = (function () {
 
     itemsEl.querySelectorAll('[data-act="hours"]').forEach((b) => {
       b.onclick = () => openWatchHoursModal(platformId, b.dataset.id);
+    });
+    itemsEl.querySelectorAll('[data-act="edit-show"]').forEach((b) => {
+      b.onclick = () => openEditShowModal(platformId, b.dataset.id);
     });
     itemsEl.querySelectorAll('[data-act="ep1"]').forEach((b) => {
       b.onclick = () => addEpisodesToSeason(platformId, b.dataset.id, parseInt(b.dataset.sidx, 10), 1);
