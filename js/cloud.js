@@ -203,24 +203,44 @@ window.TrackerApp.Cloud = (function () {
     }
   }
 
+  function hasUserData(st) {
+    if (!st || typeof st !== 'object') return false;
+    if (st.balance && st.balance !== 0) return true;
+    if (Array.isArray(st.transactions) && st.transactions.length > 0) return true;
+    if (st.mobileGames && ((st.mobileGames.active && st.mobileGames.active.length > 0) || (st.mobileGames.completed && st.mobileGames.completed.length > 0))) return true;
+    if (st.pcGames && Array.isArray(st.pcGames.games) && (st.pcGames.games.length > 2 || st.pcGames.games.some((g) => (g.totalHours || 0) > 0 || (g.tasks && g.tasks.length > 0)))) return true;
+    if (st.miniSeries && Array.isArray(st.miniSeries.items) && st.miniSeries.items.length > 0) return true;
+    if (st.streaming && ['netflix', 'prime', 'hbo'].some((p) => st.streaming[p] && st.streaming[p].items && st.streaming[p].items.length > 0)) return true;
+    if (st.study && ((st.study.tasks && st.study.tasks.length > 0) || (st.study.courses && st.study.courses.length > 0))) return true;
+    if (st.videoCreator && ((st.videoCreator.videos && st.videoCreator.videos.length > 0) || (st.videoCreator.channels && st.videoCreator.channels.length > 0))) return true;
+    if (st.youtubeWatch && Array.isArray(st.youtubeWatch.logs) && st.youtubeWatch.logs.length > 0) return true;
+    if (st.duolingo && Array.isArray(st.duolingo.logs) && st.duolingo.logs.length > 0) return true;
+    if (st.market && ((st.market.purchases && st.market.purchases.length > 0) || (st.market.customRewards && st.market.customRewards.length > 0))) return true;
+    return false;
+  }
+
   async function pullFromCloud(opts) {
     const passHash = (opts && opts.passHash) || activePassHash;
     if (!passHash) return { ok: false, error: 'Oturum açık değil.' };
 
     const S = window.TrackerApp.Storage;
+    const C = window.TrackerApp.Config;
     isSyncing = true;
     lastStatus = 'syncing';
     updateIndicator();
 
     try {
       const result = await callRpc('gorevli_pull', { p_pass_hash: passHash });
+      const localState = S.getState();
+      const localHasData = hasUserData(localState);
 
       if (!result || result.empty || !result.data) {
         lastStatus = 'synced';
         lastSyncAt = Date.now();
         isSyncing = false;
         updateIndicator();
-        if (opts && opts.pushIfEmpty) {
+        // NEVER push an empty state to cloud automatically!
+        if (opts && opts.pushIfEmpty && localHasData) {
           activePassHash = passHash;
           await pushToCloud({ force: true });
         }
@@ -228,15 +248,31 @@ window.TrackerApp.Cloud = (function () {
       }
 
       const remoteData = result.data;
+      const remoteHasData = hasUserData(remoteData);
       const remoteTs = (remoteData && remoteData.lastModified) || (result.updated_at ? new Date(result.updated_at).getTime() : 0);
-      const localState = S.getState();
       const localTs = localState.lastModified || 0;
       const forceApply = !!(opts && opts.force);
 
-      const localHasData = (localState.transactions && localState.transactions.length > 0) || localState.balance !== 0;
-      const remoteHasData = (remoteData.transactions && remoteData.transactions.length > 0) || remoteData.balance !== 0;
+      // CRITICAL PROTECTION: Never overwrite non-empty local data with empty remote data!
+      if (!forceApply && localHasData && !remoteHasData) {
+        lastStatus = 'synced';
+        lastSyncAt = Date.now();
+        isSyncing = false;
+        updateIndicator();
+        activePassHash = passHash;
+        await pushToCloud({ force: true });
+        return { ok: true, applied: false, pushedLocal: true };
+      }
 
-      if (forceApply || remoteTs > localTs || (!localHasData && remoteHasData)) {
+      if (forceApply || (remoteHasData && !localHasData) || (remoteHasData && remoteTs > localTs)) {
+        // Save emergency pre-sync backup in localStorage before overwriting
+        try {
+          const prevRaw = localStorage.getItem(C.STORAGE_KEY);
+          if (prevRaw && localHasData) {
+            localStorage.setItem('gorevli_pre_sync_backup_v1', prevRaw);
+          }
+        } catch (e) {}
+
         suppressAutoPush = true;
         try {
           S.importJSON(JSON.stringify(remoteData));
@@ -255,7 +291,7 @@ window.TrackerApp.Cloud = (function () {
       lastSyncAt = Date.now();
       isSyncing = false;
       updateIndicator();
-      if (localTs > remoteTs && !(opts && opts.noPushBack)) {
+      if (localHasData && localTs > remoteTs && !(opts && opts.noPushBack)) {
         activePassHash = passHash;
         await pushToCloud({ force: true });
       }
