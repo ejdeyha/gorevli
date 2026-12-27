@@ -13,7 +13,38 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <div id="app-shell" class="app-shell">
+  <!-- Auth Lock Screen -->
+  <div id="auth-gate" class="auth-gate">
+    <form id="auth-form" class="auth-card" autocomplete="on">
+      <div class="auth-brand">
+        <div class="brand-logo" style="width:46px;height:46px;font-size:22px;">⚡</div>
+        <div>
+          <div class="brand-title" style="font-size:20px;">GÖREVLİ</div>
+          <div class="brand-sub">Kişisel Puan Ekonomisi • Güvenli Giriş</div>
+        </div>
+      </div>
+      <div class="form-group">
+        <label for="auth-user">Kullanıcı Adı</label>
+        <input type="text" id="auth-user" autocomplete="username" placeholder="Kullanıcı adın" required>
+      </div>
+      <div class="form-group">
+        <label for="auth-pass">Şifre</label>
+        <input type="password" id="auth-pass" autocomplete="current-password" placeholder="••••••••" required>
+      </div>
+      <div class="form-group">
+        <label class="flex items-center gap-2" style="cursor:pointer;">
+          <input type="checkbox" id="auth-remember" checked style="width:auto;">
+          <span>Bu cihazda beni hatırla</span>
+        </label>
+      </div>
+      <div id="auth-error" class="auth-error hidden"></div>
+      <button type="submit" id="auth-submit-btn" class="btn btn-primary w-full" style="padding:11px;font-size:14px;">
+        🔓 Giriş Yap & Eşitle
+      </button>
+    </form>
+  </div>
+
+  <div id="app-shell" class="app-shell" style="display:none;">
     <!-- Mobile Sidebar Overlay -->
     <div id="sidebar-overlay" class="sidebar-overlay"></div>
 
@@ -111,6 +142,7 @@
           <button id="btn-cloud-sync" class="icon-btn" title="Bulut Senkronizasyonu">☁️</button>
           <button id="btn-audio-toggle" class="icon-btn" title="Sesi Aç/Kapat">🔊</button>
           <button id="btn-quick-backup" class="icon-btn" title="JSON Yedekle / İçe Aktar">💾</button>
+          <button id="btn-logout" class="icon-btn" title="Kilitle / Çıkış Yap">🔒</button>
         </div>
       </header>
 
