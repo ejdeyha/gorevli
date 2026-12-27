@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#090c12">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Görevli">
+  <link rel="manifest" href="manifest.json">
+  <title>Görevli — Kişisel Oyunlaştırılmış Takip & Puan Ekonomisi</title>
+  <style>html,body{background:#090c12;color:#e2e8f0;margin:0;padding:0;}</style>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app-shell" class="app-shell">
+    <!-- Mobile Sidebar Overlay -->
+    <div id="sidebar-overlay" class="sidebar-overlay"></div>
+
+    <!-- Left Sidebar -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-logo">⚡</div>
+        <div class="brand-text">
+          <span class="brand-title">GÖREVLİ</span>
+          <span class="brand-sub">Puan Ekonomisi v1.0</span>
+        </div>
+        <button id="sidebar-close-btn" class="icon-btn mobile-only" title="Menüyü Kapat">✕</button>
+      </div>
+
+      <nav id="sidebar-nav" class="sidebar-nav">
+        <div class="nav-group-label">MERKEZ</div>
+        <button class="nav-item active" data-view="dashboard">
+          <span class="nav-icon">📊</span><span class="nav-label">Genel Bakış</span>
+        </button>
+        <button class="nav-item" data-view="dailyLog">
+          <span class="nav-icon">🌙</span><span class="nav-label">Gün Sonu Girişi</span>
+        </button>
+        <button class="nav-item" data-view="market">
+          <span class="nav-icon">🛒</span><span class="nav-label">Market & Envanter</span>
+        </button>
+
+        <div class="nav-group-label">OYUN GÖREVLİLERİ</div>
+        <button class="nav-item" data-view="mobileGames">
+          <span class="nav-icon">📱</span><span class="nav-label">Mobil Oyun</span>
+          <span class="nav-badge" id="nav-badge-mobile">152</span>
+        </button>
+        <button class="nav-item" data-view="pcGames">
+          <span class="nav-icon">🖥️</span><span class="nav-label">PC Oyun</span>
+        </button>
+
+        <div class="nav-group-label">DİZİ & FİLM GÖREVLİLERİ</div>
+        <button class="nav-item" data-view="miniSeries">
+          <span class="nav-icon">📲</span><span class="nav-label">Mini Dizi</span>
+        </button>
+        <button class="nav-item" data-view="netflix">
+          <span class="nav-icon">🔴</span><span class="nav-label">Netflix</span>
+        </button>
+        <button class="nav-item" data-view="prime">
+          <span class="nav-icon">🔵</span><span class="nav-label">Prime Video</span>
+        </button>
+        <button class="nav-item" data-view="hbo">
+          <span class="nav-icon">✨</span><span class="nav-label">Disney+</span>
+        </button>
+
+        <div class="nav-group-label">ÜRETİM & EĞİTİM</div>
+        <button class="nav-item" data-view="study">
+          <span class="nav-icon">📚</span><span class="nav-label">Ders Görevlisi</span>
+        </button>
+        <button class="nav-item" data-view="duolingo">
+          <span class="nav-icon">🦉</span><span class="nav-label">Duolingo</span>
+        </button>
+        <button class="nav-item" data-view="videoCreator">
+          <span class="nav-icon">🎬</span><span class="nav-label">Video Görevlisi</span>
+        </button>
+        <button class="nav-item" data-view="youtubeWatch">
+          <span class="nav-icon">▶️</span><span class="nav-label">YouTube İzleme</span>
+        </button>
+
+        <div class="nav-group-label">SİSTEM</div>
+        <button class="nav-item" data-view="history">
+          <span class="nav-icon">📜</span><span class="nav-label">İşlem Geçmişi</span>
+        </button>
+        <button class="nav-item" data-view="settings">
+          <span class="nav-icon">⚙️</span><span class="nav-label">Ayarlar</span>
+        </button>
+      </nav>
+    </aside>
+
+    <!-- Main Area -->
+    <div class="main-wrapper">
+      <!-- Top Fixed Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="sidebar-toggle-btn" class="icon-btn mobile-only" title="Menü">☰</button>
+          <div id="topbar-balance-box" class="balance-pill">
+            <span class="balance-label">TOPLAM BAKİYE</span>
+            <span id="topbar-balance" class="balance-value">0 P</span>
+          </div>
+          <div class="today-pill" title="Bugünkü Net Puan Değişimi">
+            <span class="today-label">BUGÜN</span>
+            <span id="topbar-today-net" class="today-net">0 P</span>
+            <span id="topbar-today-detail" class="today-detail">(+0 / -0)</span>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <button id="btn-quick-daily" class="btn btn-primary btn-sm">
+            <span>🌙</span> <span>Gün Sonu Girişi</span>
+          </button>
+          <button id="btn-cloud-sync" class="icon-btn" title="Bulut Senkronizasyonu">☁️</button>
+          <button id="btn-audio-toggle" class="icon-btn" title="Sesi Aç/Kapat">🔊</button>
+          <button id="btn-quick-backup" class="icon-btn" title="JSON Yedekle / İçe Aktar">💾</button>
+        </div>
+      </header>
+
+      <!-- Dynamic View Container -->
+      <main id="main-content" class="main-content">
+        <!-- Rendered dynamically by JS -->
+      </main>
+    </div>
+  </div>
+
+  <!-- Custom Modal Container -->
+  <div id="modal-root" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="modal-box" class="modal-box">
+      <div class="modal-header">
+        <h3 id="modal-title" class="modal-title"></h3>
+        <button id="modal-close-btn" class="icon-btn" title="Kapat">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+      <div id="modal-footer" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- Hidden file input for JSON import -->
+  <input type="file" id="json-import-input" accept=".json,application/json" style="display:none;">
+
+  <!-- Scripts (Classic defer order, file:// compatible) -->
+  <script defer src="js/config.js"></script>
+  <script defer src="js/storage.js"></script>
+  <script defer src="js/audio.js"></script>
+  <script defer src="js/ui.js"></script>
+  <script defer src="js/cloud.js"></script>
+  <script defer src="js/modules/mobileGames.js"></script>
+  <script defer src="js/modules/pcGames.js"></script>
+  <script defer src="js/modules/miniSeries.js"></script>
+  <script defer src="js/modules/streaming.js"></script>
+  <script defer src="js/modules/study.js"></script>
+  <script defer src="js/modules/duolingo.js"></script>
+  <script defer src="js/modules/videoCreator.js"></script>
+  <script defer src="js/modules/youtubeWatch.js"></script>
+  <script defer src="js/modules/market.js"></script>
+  <script defer src="js/modules/dailyLog.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
