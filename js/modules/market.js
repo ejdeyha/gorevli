@@ -28,6 +28,8 @@ window.TrackerApp.Modules.market = (function () {
       name: `${ticket.name} × ${count} (${C.formatMinutes(addedMinutes)})`,
       category: 'Sistem Bileti',
       cost: totalCost,
+      inventoryKey: ticket.inventoryKey,
+      addedMinutes,
       dateStr: C.todayISO(),
       createdAt: Date.now()
     });
@@ -211,7 +213,7 @@ window.TrackerApp.Modules.market = (function () {
         ${mk.purchases.length ? `
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Tarih</th><th>Ürün / Ödül</th><th>Kategori</th><th>Tutar</th></tr></thead>
+              <thead><tr><th>Tarih</th><th>Ürün / Ödül</th><th>Kategori</th><th>Tutar</th><th>Aksiyon</th></tr></thead>
               <tbody>
                 ${mk.purchases.slice(0, 30).map((p) => `
                   <tr>
@@ -219,6 +221,12 @@ window.TrackerApp.Modules.market = (function () {
                     <td><strong>${C.escapeHtml(p.name)}</strong></td>
                     <td><span class="badge badge-muted">${C.escapeHtml(p.category)}</span></td>
                     <td class="text-red"><strong>-${C.formatPoints(p.cost)}</strong></td>
+                    <td>
+                      <div class="flex gap-2">
+                        <button class="btn btn-amber btn-xs" data-pur-undo="${p.id}" title="Puanı İade Et & Geri Al">↩️ Geri Al</button>
+                        <button class="btn btn-danger btn-xs" data-pur-del="${p.id}" title="Sadece Kaydı Sil">🗑️</button>
+                      </div>
+                    </td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -252,6 +260,31 @@ window.TrackerApp.Modules.market = (function () {
       b.onclick = () => {
         mk.customRewards = mk.customRewards.filter((x) => x.id !== b.dataset.id);
         S.save();
+        window.TrackerApp.App.refresh();
+      };
+    });
+
+    container.querySelectorAll('[data-pur-undo]').forEach((b) => {
+      b.onclick = () => {
+        const idx = mk.purchases.findIndex((x) => x.id === b.dataset.purUndo);
+        if (idx === -1) return;
+        const p = mk.purchases[idx];
+        state.balance = C.round2(state.balance + (p.cost || 0));
+        mk.totalSpent = Math.max(0, C.round2((mk.totalSpent || 0) - (p.cost || 0)));
+        if (p.inventoryKey && p.addedMinutes) {
+          state.inventory[p.inventoryKey] = Math.max(0, Math.round((state.inventory[p.inventoryKey] || 0) - p.addedMinutes));
+        }
+        mk.purchases.splice(idx, 1);
+        S.save();
+        UI.toast(`Satın alma geri alındı (+${C.formatPoints(p.cost)} iade edildi).`, 'warning');
+        window.TrackerApp.App.refresh();
+      };
+    });
+    container.querySelectorAll('[data-pur-del]').forEach((b) => {
+      b.onclick = () => {
+        mk.purchases = mk.purchases.filter((x) => x.id !== b.dataset.purDel);
+        S.save();
+        UI.toast('Satın alma kaydı silindi.', 'info');
         window.TrackerApp.App.refresh();
       };
     });
