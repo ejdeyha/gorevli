@@ -299,7 +299,7 @@ window.TrackerApp.Modules.videoCreator = (function () {
     const videos = state.videoCreator.videos;
 
     UI.openModal({
-      title: 'Video Üretim Emeği Gir',
+      title: 'Video Üretim Süresi Gir (Dakika)',
       bodyHtml: `
         <div class="form-row">
           <div class="form-group">
@@ -318,29 +318,23 @@ window.TrackerApp.Modules.videoCreator = (function () {
             </select>
           </div>
         </div>
-        <div class="form-row">
-          <div class="form-group">
-            <label>Saat</label>
-            <input type="number" id="vw-hrs" value="1" min="0" step="0.25">
-          </div>
-          <div class="form-group">
-            <label>Dakika</label>
-            <input type="number" id="vw-mins" value="0" min="0" step="5">
-          </div>
+        <div class="form-group">
+          <label>Süre (Dakika) *</label>
+          <input type="number" id="vw-mins" value="30" min="1" step="1" placeholder="Örn: 45">
         </div>
         <div id="vw-preview" class="preview-box danger"></div>
       `,
       onOpen: ({ bodyEl }) => {
-        const hEl = bodyEl.querySelector('#vw-hrs');
         const mEl = bodyEl.querySelector('#vw-mins');
         const prev = bodyEl.querySelector('#vw-preview');
         function upd() {
-          const hrs = C.parseHoursMinutes(hEl.value, mEl.value);
-          prev.innerHTML = `<span>${C.formatHours(hrs)} × -${rate} P/sa</span><strong class="text-red">-${C.formatPoints(hrs * rate)}</strong>`;
+          const mins = Math.max(0, Math.round(parseFloat(mEl.value) || 0));
+          const cost = C.round2((mins / 60) * rate);
+          prev.innerHTML = `<span>${C.formatMinutes(mins)} (-${C.round2(rate / 60)} P/dk)</span><strong class="text-red">-${C.formatPoints(cost)}</strong>`;
         }
-        hEl.oninput = upd;
         mEl.oninput = upd;
         upd();
+        UI.focusMinuteInput(mEl);
       },
       buttons: [
         { label: 'İptal', cls: 'btn' },
@@ -348,12 +342,12 @@ window.TrackerApp.Modules.videoCreator = (function () {
           label: 'Süreyi Kaydet',
           cls: 'btn btn-danger',
           onClick: ({ bodyEl }) => {
-            const hrs = C.parseHoursMinutes(bodyEl.querySelector('#vw-hrs').value, bodyEl.querySelector('#vw-mins').value);
-            if (hrs <= 0) { UI.toast('Geçerli bir süre girin.', 'danger'); return false; }
+            const mins = Math.max(0, Math.round(parseFloat(bodyEl.querySelector('#vw-mins').value) || 0));
+            if (mins <= 0) { UI.toast('Geçerli bir dakika girin.', 'danger'); return false; }
             const res = logWork({
               videoId: bodyEl.querySelector('#vw-vid').value || null,
               workType: bodyEl.querySelector('#vw-type').value,
-              hours: hrs
+              hours: C.round2(mins / 60)
             });
             if (res.ok) {
               UI.toast(`Video üretim süresi işlendi (${C.formatPoints(res.pointsDelta, true)})`, 'warning');
@@ -596,7 +590,8 @@ window.TrackerApp.Modules.videoCreator = (function () {
           <p class="page-subtitle">Çekim/Edit/Kurgu süresi -${state.settings.videoWorkHourlyPoints} P/saat düşer • 1. Hafta YouTube Studio istatistikleri tek seferlik performans puanı verir.</p>
         </div>
         <div class="page-actions">
-          <button class="btn btn-primary" id="vc-btn-work">⏱️ Üretim Süresi Gir</button>
+          <button class="btn" id="vc-btn-fin">📊 Gelir/Gider</button>
+          <button class="btn btn-primary" id="vc-btn-work">⏱️ Üretim Süresi (Dk)</button>
           <button class="btn btn-success" id="vc-btn-add">+ Yeni Video</button>
           <button class="btn" id="vc-btn-ch">📺 Kanallar (${vc.channels.length})</button>
         </div>
@@ -626,6 +621,7 @@ window.TrackerApp.Modules.videoCreator = (function () {
       <div id="vc-videos-grid"></div>
     `;
 
+    container.querySelector('#vc-btn-fin').onclick = () => UI.showModuleFinanceModal('videoCreator', 'Video Görevlisi');
     container.querySelector('#vc-btn-work').onclick = () => openWorkLogModal(null);
     container.querySelector('#vc-btn-add').onclick = () => openAddEditVideoModal(null);
     container.querySelector('#vc-btn-ch').onclick = openChannelsModal;
