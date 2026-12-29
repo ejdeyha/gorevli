@@ -47,29 +47,26 @@ window.TrackerApp.Modules.pcGames = (function () {
       return { ok: true, pointsDelta: 0 };
     }
 
-    // Casual game
-    const rate = getHourlyCost(game);
+    // Casual game -> strictly inventory only
     const availInvMins = Math.round(state.inventory.pcCasual || 0);
-    let pointsDelta = 0;
-    let payNote = '';
-
-    if (opts.useInventory && availInvMins >= totalMins) {
-      state.inventory.pcCasual = Math.max(0, availInvMins - totalMins);
-      payNote = ` (Envanterden -${C.formatMinutes(totalMins)})`;
-    } else {
-      pointsDelta = -C.round2((totalMins / 60) * rate);
-      game.spentPoints = C.round2((game.spentPoints || 0) + Math.abs(pointsDelta));
+    if (availInvMins < totalMins) {
+      return {
+        ok: false,
+        error: `Yetersiz PC Keyfi envanter hakkı! Mevcut: ${C.formatMinutes(availInvMins)}. Önce Market'ten 60 dk paket satın al.`
+      };
     }
+
+    state.inventory.pcCasual = Math.max(0, availInvMins - totalMins);
 
     S.addTransaction({
       module: 'pcGames',
-      description: `[Keyfi PC] ${game.name} — ${C.formatMinutes(totalMins)}${payNote}`,
-      points: pointsDelta,
-      type: pointsDelta < 0 ? 'spend' : 'info',
+      description: `[Keyfi PC] ${game.name} — ${C.formatMinutes(totalMins)} (Envanterden -${C.formatMinutes(totalMins)})`,
+      points: 0,
+      type: 'info',
       silent: opts.silent
     });
 
-    return { ok: true, pointsDelta };
+    return { ok: true, pointsDelta: 0 };
   }
 
   function openAddEditGameModal(game) {
@@ -176,26 +173,16 @@ window.TrackerApp.Modules.pcGames = (function () {
     UI.openModal({
       title: `PC Süre Gir — ${game.name}`,
       bodyHtml: `
-        <div class="form-row">
-          <div class="form-group">
-            <label>Saat</label>
-            <input type="number" id="pc-p-hours" value="1" min="0" step="0.25">
-          </div>
-          <div class="form-group">
-            <label>Dakika</label>
-            <input type="number" id="pc-p-mins" value="0" min="0" step="5">
-          </div>
+        <div class="form-group">
+          <label>Süre (Dakika) *</label>
+          <input type="number" id="pc-p-mins" value="30" min="1" step="1" placeholder="Örn: 45">
+          ${!isVideo ? `<span class="help-text">Keyfi PC süresi sadece Market'ten alınan PC envanter hakkından düşülür (Mevcut: ${C.formatMinutes(state.inventory.pcCasual)}).</span>` : ''}
         </div>
-        ${!isVideo ? `
-          <div class="form-group">
-            <label>Ödeme Yöntemi</label>
-            <select id="pc-p-pay"></select>
-          </div>
-        ` : `
+        ${isVideo ? `
           <div class="form-group">
             <label class="flex items-center gap-2" style="cursor:pointer;">
               <input type="checkbox" id="pc-p-transfer" style="width:auto;">
-              <span>Bu süreyi Video Görevlisi'ne "Çekim" süresi olarak aktar (-${state.settings.videoWorkHourlyPoints} P/saat)</span>
+              <span>Bu süreyi Video Görevlisi'ne "Çekim" süresi olarak aktar (-${C.round2(state.settings.videoWorkHourlyPoints / 60)} P/dk)</span>
             </label>
           </div>
           <div class="form-group" id="pc-p-vid-wrap" style="display:none;">
@@ -205,19 +192,17 @@ window.TrackerApp.Modules.pcGames = (function () {
               ${videos.map((v) => `<option value="${v.id}">${C.escapeHtml(v.title)}</option>`).join('')}
             </select>
           </div>
-        `}
+        ` : ''}
         <div id="pc-p-preview" class="preview-box"></div>
       `,
       onOpen: ({ bodyEl }) => {
-        const hEl = bodyEl.querySelector('#pc-p-hours');
         const mEl = bodyEl.querySelector('#pc-p-mins');
-        const payEl = bodyEl.querySelector('#pc-p-pay');
         const transferEl = bodyEl.querySelector('#pc-p-transfer');
         const vidWrap = bodyEl.querySelector('#pc-p-vid-wrap');
         const previewEl = bodyEl.querySelector('#pc-p-preview');
 
-        function update(autoPay) {
-          const totalMins = C.parseTotalMinutes(hEl.value, mEl.value);
+        function update() {
+          const totalMins = Math.max(0, Math.round(parseFloat(mEl.value) || 0));
           const hrs = totalMins / 60;
           if (isVideo) {
             const doTransfer = transferEl && transferEl.checked;
@@ -233,58 +218,48 @@ window.TrackerApp.Modules.pcGames = (function () {
           } else {
             const availMins = Math.round(state.inventory.pcCasual || 0);
             const canInv = totalMins > 0 && availMins >= totalMins;
-            const cost = C.round2(hrs * rate);
-            const prev = payEl.value;
-            payEl.innerHTML = `
-              <option value="inventory" ${!canInv ? 'disabled' : ''}>Envanterdeki PC Hakkından Düş (0 Puan) — Mevcut: ${C.formatMinutes(availMins)}</option>
-              <option value="balance">Doğrudan Bakiyeden Düş (-${C.formatPoints(cost)})</option>
-            `;
-            payEl.value = autoPay ? (canInv ? 'inventory' : 'balance') : ((prev === 'inventory' && canInv) ? 'inventory' : 'balance');
-            if (payEl.value === 'inventory' && canInv) {
+            if (canInv) {
               previewEl.className = 'preview-box success';
-              previewEl.innerHTML = `<span>${C.formatMinutes(totalMins)} (Envanterden -${C.formatMinutes(totalMins)})</span><strong class="text-green">0 P</strong>`;
+              previewEl.innerHTML = `<span>Envanterden düşülecek: <strong>${C.formatMinutes(totalMins)}</strong> (Kalan: ${C.formatMinutes(availMins - totalMins)})</span><strong class="text-green">✓ Hazır</strong>`;
             } else {
               previewEl.className = 'preview-box danger';
-              previewEl.innerHTML = `<span>${C.formatMinutes(totalMins)} (${rate} P / 60 dk)</span><strong class="text-red">-${C.formatPoints(cost)}</strong>`;
+              previewEl.innerHTML = `<span>Yetersiz Envanter! Mevcut: <strong>${C.formatMinutes(availMins)}</strong></span><strong class="text-red">Market'ten al</strong>`;
             }
           }
         }
 
-        hEl.oninput = () => update(true);
-        mEl.oninput = () => update(true);
-        if (payEl) payEl.onchange = () => update(false);
-        if (transferEl) transferEl.onchange = () => update(false);
-        update(true);
+        mEl.oninput = update;
+        if (transferEl) transferEl.onchange = update;
+        update();
+        UI.focusMinuteInput(mEl);
       },
       buttons: [
         { label: 'İptal', cls: 'btn' },
+        ...(!isVideo ? [{ label: '🛒 Markete Git', cls: 'btn btn-amber', onClick: () => { window.TrackerApp.App.navigate('market'); } }] : []),
         {
           label: 'Kaydet',
           cls: 'btn btn-primary',
           onClick: ({ bodyEl }) => {
-            const totalMins = C.parseTotalMinutes(
-              bodyEl.querySelector('#pc-p-hours').value,
-              bodyEl.querySelector('#pc-p-mins').value
-            );
+            const totalMins = Math.max(0, Math.round(parseFloat(bodyEl.querySelector('#pc-p-mins').value) || 0));
             if (totalMins <= 0) {
-              UI.toast('Geçerli bir süre girin.', 'danger');
+              UI.toast('Geçerli bir dakika girin.', 'danger');
               return false;
             }
-            const useInv = !isVideo && bodyEl.querySelector('#pc-p-pay').value === 'inventory';
             const transfer = isVideo && bodyEl.querySelector('#pc-p-transfer').checked;
             const videoId = isVideo && transfer ? bodyEl.querySelector('#pc-p-vid').value : null;
 
             const res = logPlaySession({
               gameId: game.id,
               minutes: totalMins,
-              useInventory: useInv,
               transferToVideo: transfer,
               videoId
             });
-            if (res.ok) {
-              UI.toast(`${game.name} için ${C.formatMinutes(totalMins)} işlendi.`, 'success');
-              window.TrackerApp.App.refresh();
+            if (!res.ok) {
+              UI.toast(res.error, 'danger', 4500);
+              return false;
             }
+            UI.toast(`${game.name} için ${C.formatMinutes(totalMins)} işlendi.`, 'success');
+            window.TrackerApp.App.refresh();
           }
         }
       ]
@@ -413,15 +388,20 @@ window.TrackerApp.Modules.pcGames = (function () {
           <p class="page-subtitle">Keyfi oyunlar saat başı puan harcar; Video/Geleceğe dönük oyunlar 0 puanla içerik takibi yapar.</p>
         </div>
         <div class="page-actions">
+          <button class="btn" id="pc-btn-fin">📊 Gelir/Gider</button>
           <button class="btn btn-success" id="pc-btn-add">+ Yeni PC Oyunu</button>
         </div>
       </div>
 
       <div class="stats-grid">
-        ${UI.statCard('Keyfi Oyun Saati', C.formatHours(casualHours), `Harcanan: -${C.formatPoints(casualSpent)}`, 'var(--red)', 'text-red')}
+        ${UI.statCard('Keyfi Oyun Saati', C.formatHours(casualHours), `Marketten alınan PC hakkından düşülür`, 'var(--red)', 'text-red')}
         ${UI.statCard('İçerik / Video Saati', C.formatHours(videoHours), '0 Puan maliyetli', 'var(--cyan)', 'text-cyan')}
         ${UI.statCard('Kütüphane', `${games.length} Oyun`, `${casualGames.length} Keyfi • ${videoGames.length} Video`, 'var(--amber)')}
         ${UI.statCard('PC Oyun Envanteri', C.formatMinutes(state.inventory.pcCasual), 'Marketten alınan dakika hakkı', 'var(--green)', 'text-green')}
+      </div>
+
+      <div class="card mb-3" style="padding:10px 14px;">
+        <div class="help-text">📅 Aktif Hafta: <strong>${C.getCurrentWeekInfo().startStr} 00:00 – ${C.getCurrentWeekInfo().endStr} 23:59</strong> (${C.getCurrentWeekInfo().remainingText} kaldı) • Tek seferlik görevler haftalık, adetli görevler kalıcıdır.</div>
       </div>
 
       <div class="tabs">
@@ -433,6 +413,7 @@ window.TrackerApp.Modules.pcGames = (function () {
       <div id="pc-grid"></div>
     `;
 
+    container.querySelector('#pc-btn-fin').onclick = () => UI.showModuleFinanceModal('pcGames', 'PC Oyun Görevlisi');
     container.querySelector('#pc-btn-add').onclick = () => openAddEditGameModal(null);
     container.querySelectorAll('.tab-btn').forEach((b) => {
       b.onclick = () => {
@@ -482,7 +463,7 @@ window.TrackerApp.Modules.pcGames = (function () {
                   return `
                     <div class="check-item" style="flex-wrap:wrap;">
                       <div style="flex:1;min-width:130px;">
-                        <strong>${C.escapeHtml(t.title)}</strong>
+                        <strong>${C.escapeHtml(t.title)}</strong> <span class="badge badge-cyan" style="font-size:10px;padding:1px 5px;">♾️ Kalıcı</span>
                         <div class="help-text">Toplam: <strong class="text-cyan">${cnt} ${C.escapeHtml(unit)}</strong>${(t.points || 0) > 0 ? ` • +${C.formatPoints(t.points)} / ${C.escapeHtml(unit)}` : ''}</div>
                       </div>
                       <div class="flex items-center gap-2 flex-wrap">
@@ -502,6 +483,7 @@ window.TrackerApp.Modules.pcGames = (function () {
                       <span class="check-title">${C.escapeHtml(t.title)}</span>
                     </label>
                     <div class="flex items-center gap-2">
+                      <span class="badge badge-muted" style="font-size:10px;padding:1px 5px;">📅 Haftalık</span>
                       ${(t.points || 0) > 0 ? `<span class="badge badge-green">+${C.formatPoints(t.points)}</span>` : ''}
                       <button class="btn btn-xs" data-act="del-goal" data-gid="${g.id}" data-tid="${t.id}">✕</button>
                     </div>
