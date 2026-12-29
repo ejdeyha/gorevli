@@ -15,7 +15,6 @@ window.TrackerApp.Modules.dailyLog = (function () {
     const videos = state.videoCreator.videos;
     const pendingStudy = state.study.tasks.filter((t) => t.status === 'pending');
 
-    // Track study task selections in memory for this screen: taskId -> 'none' | 'done' | 'miss'
     const studyDecisions = {};
     pendingStudy.forEach((t) => { studyDecisions[t.id] = 'none'; });
 
@@ -23,22 +22,25 @@ window.TrackerApp.Modules.dailyLog = (function () {
       <div class="page-header">
         <div class="page-title-wrap">
           <h1><span>🌙</span> Gün Sonu Hızlı Girişi</h1>
-          <p class="page-subtitle">Bugünün (${C.formatDateTR(C.todayISO())}) tüm görevli verilerini tek ekrandan hızlıca doldur ve tek tıkla işle.</p>
+          <p class="page-subtitle">Bugünün (${C.formatDateTR(C.todayISO())}) tüm verilerini sadece <strong>dakika</strong> olarak gir. Oyun ve eğlence süreleri Market envanterinden düşülür.</p>
+        </div>
+        <div class="page-actions">
+          <button class="btn btn-amber" id="dl-go-market">🛒 Marketten Hak Al</button>
         </div>
       </div>
 
       <!-- 1. Mobil Oyun -->
       <div class="daily-section">
         <div class="daily-section-head">
-          <h3 class="card-title"><span>📱</span> Mobil Oyun Süresi</h3>
-          <span class="badge badge-cyan" id="dl-mob-badge">0 P</span>
+          <h3 class="card-title"><span>📱</span> Mobil Oyun Süresi (1x: ${C.formatMinutes(inv.mobile1x)} • 4x: ${C.formatMinutes(inv.mobile4x)})</h3>
+          <span class="badge badge-cyan" id="dl-mob-badge">0 dk</span>
         </div>
         <div class="form-row">
           <div class="form-group">
             <label>Oyun / Liste Tipi</label>
             <select id="dl-mob-target">
-              <option value="__offlist__">🔥 Liste Harici Oyun (${set.mobileOffListHourlyCost} P/sa — 4x Cezalı)</option>
-              ${activeMobile.map((g) => `<option value="${g.id}" selected>📱 [1x] ${C.escapeHtml(g.name)} (${set.mobileActiveHourlyCost} P/sa)</option>`).join('')}
+              <option value="__offlist__">🔥 Liste Harici Oyun (4x Envanter: ${C.formatMinutes(inv.mobile4x)})</option>
+              ${activeMobile.map((g, i) => `<option value="${g.id}" ${i === 0 ? 'selected' : ''}>📱 [1x] ${C.escapeHtml(g.name)}</option>`).join('')}
             </select>
           </div>
           <div class="form-group" id="dl-mob-offname-wrap" style="${activeMobile.length ? 'display:none;' : ''}">
@@ -46,16 +48,8 @@ window.TrackerApp.Modules.dailyLog = (function () {
             <input type="text" id="dl-mob-offname" placeholder="Oyun adı...">
           </div>
           <div class="form-group">
-            <label>Saat</label>
-            <input type="number" id="dl-mob-h" value="0" min="0" step="0.25">
-          </div>
-          <div class="form-group">
             <label>Dakika</label>
-            <input type="number" id="dl-mob-m" value="0" min="0" step="5">
-          </div>
-          <div class="form-group">
-            <label>Ödeme</label>
-            <select id="dl-mob-pay"></select>
+            <input type="number" id="dl-mob-m" value="0" min="0" step="1" placeholder="Örn: 30">
           </div>
         </div>
       </div>
@@ -63,30 +57,21 @@ window.TrackerApp.Modules.dailyLog = (function () {
       <!-- 2. PC Oyun -->
       <div class="daily-section">
         <div class="daily-section-head">
-          <h3 class="card-title"><span>🖥️</span> PC Oyun Süresi</h3>
-          <span class="badge badge-cyan" id="dl-pc-badge">0 P</span>
+          <h3 class="card-title"><span>🖥️</span> PC Oyun Süresi (PC Keyfi Envanter: ${C.formatMinutes(inv.pcCasual)})</h3>
+          <span class="badge badge-cyan" id="dl-pc-badge">0 dk</span>
         </div>
         <div class="form-row">
           <div class="form-group">
             <label>PC Oyunu Seç</label>
             <select id="dl-pc-game">
-              ${pcGames.length ? pcGames.map((g) => {
-                const rate = window.TrackerApp.Modules.pcGames.getHourlyCost(g);
-                return `<option value="${g.id}">${g.category === 'video' ? '🎬 [0 P]' : `🎮 [${rate} P/sa]`} ${C.escapeHtml(g.name)}</option>`;
-              }).join('') : '<option value="">(PC oyunu yok)</option>'}
+              ${pcGames.length ? pcGames.map((g) => `
+                <option value="${g.id}">${g.category === 'video' ? '🎬 [Video 0 P]' : '🎮 [Keyfi Envanter]'} ${C.escapeHtml(g.name)}</option>
+              `).join('') : '<option value="">(PC oyunu yok)</option>'}
             </select>
           </div>
           <div class="form-group">
-            <label>Saat</label>
-            <input type="number" id="dl-pc-h" value="0" min="0" step="0.25">
-          </div>
-          <div class="form-group">
             <label>Dakika</label>
-            <input type="number" id="dl-pc-m" value="0" min="0" step="5">
-          </div>
-          <div class="form-group">
-            <label>Ödeme</label>
-            <select id="dl-pc-pay"></select>
+            <input type="number" id="dl-pc-m" value="0" min="0" step="1" placeholder="Örn: 45">
           </div>
         </div>
       </div>
@@ -94,21 +79,13 @@ window.TrackerApp.Modules.dailyLog = (function () {
       <!-- 3. YouTube İzleme -->
       <div class="daily-section">
         <div class="daily-section-head">
-          <h3 class="card-title"><span>▶️</span> YouTube İzleme Süresi</h3>
-          <span class="badge badge-red" id="dl-yt-badge">0 P</span>
+          <h3 class="card-title"><span>▶️</span> YouTube İzleme Süresi (Eğlence Hakkı: ${C.formatMinutes(inv.entertainmentWatch)})</h3>
+          <span class="badge badge-cyan" id="dl-yt-badge">0 dk</span>
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label>Saat</label>
-            <input type="number" id="dl-yt-h" value="0" min="0" step="0.25">
-          </div>
-          <div class="form-group">
             <label>Dakika</label>
-            <input type="number" id="dl-yt-m" value="0" min="0" step="5">
-          </div>
-          <div class="form-group">
-            <label>Ödeme (Eğlence Hakkı: ${C.formatMinutes(inv.entertainmentWatch)})</label>
-            <select id="dl-yt-pay"></select>
+            <input type="number" id="dl-yt-m" value="0" min="0" step="1" placeholder="Örn: 20">
           </div>
         </div>
       </div>
@@ -116,8 +93,8 @@ window.TrackerApp.Modules.dailyLog = (function () {
       <!-- 4. Dizi / Film / Mini Dizi İzleme -->
       <div class="daily-section">
         <div class="daily-section-head">
-          <h3 class="card-title"><span>📺</span> Dizi / Mini Dizi İzleme Süresi (-${set.streamingHourlyPoints} P / 60 dk)</h3>
-          <span class="badge badge-red" id="dl-st-badge">0 P</span>
+          <h3 class="card-title"><span>📺</span> Dizi / Mini Dizi İzleme Süresi (Ortak Eğlence Hakkı: ${C.formatMinutes(inv.entertainmentWatch)})</h3>
+          <span class="badge badge-cyan" id="dl-st-badge">0 dk</span>
         </div>
         <div class="form-row">
           <div class="form-group">
@@ -130,16 +107,8 @@ window.TrackerApp.Modules.dailyLog = (function () {
             </select>
           </div>
           <div class="form-group">
-            <label>Saat</label>
-            <input type="number" id="dl-st-h" value="0" min="0" step="0.25">
-          </div>
-          <div class="form-group">
             <label>Dakika</label>
-            <input type="number" id="dl-st-m" value="0" min="0" step="5">
-          </div>
-          <div class="form-group">
-            <label>Ödeme (Eğlence Hakkı: ${C.formatMinutes(inv.entertainmentWatch)})</label>
-            <select id="dl-st-pay"></select>
+            <input type="number" id="dl-st-m" value="0" min="0" step="1" placeholder="Örn: 40">
           </div>
         </div>
       </div>
@@ -147,7 +116,7 @@ window.TrackerApp.Modules.dailyLog = (function () {
       <!-- 5. Video Üretimi -->
       <div class="daily-section">
         <div class="daily-section-head">
-          <h3 class="card-title"><span>🎬</span> Video Çekim / Edit / Kurgu Süresi (-${set.videoWorkHourlyPoints} P/sa)</h3>
+          <h3 class="card-title"><span>🎬</span> Video Çekim / Edit / Kurgu Süresi (-${C.round2(set.videoWorkHourlyPoints / 60)} P/dk)</h3>
           <span class="badge badge-red" id="dl-vc-badge">0 P</span>
         </div>
         <div class="form-row">
@@ -167,12 +136,8 @@ window.TrackerApp.Modules.dailyLog = (function () {
             </select>
           </div>
           <div class="form-group">
-            <label>Saat</label>
-            <input type="number" id="dl-vc-h" value="0" min="0" step="0.25">
-          </div>
-          <div class="form-group">
             <label>Dakika</label>
-            <input type="number" id="dl-vc-m" value="0" min="0" step="5">
+            <input type="number" id="dl-vc-m" value="0" min="0" step="1" placeholder="Örn: 30">
           </div>
         </div>
       </div>
@@ -226,7 +191,7 @@ window.TrackerApp.Modules.dailyLog = (function () {
       <!-- Sticky Footer -->
       <div class="daily-sticky-footer">
         <div>
-          <div class="help-text">GÜN SONU TAHMİNİ NET DEĞİŞİM</div>
+          <div class="help-text">GÜN SONU TAHMİNİ NET PUAN DEĞİŞİMİ</div>
           <div id="dl-total-net" style="font-size:22px;font-weight:800;color:var(--cyan);">0 P</div>
         </div>
         <button class="btn btn-primary" id="dl-submit-all" style="padding:12px 22px;font-size:14px;">
@@ -235,88 +200,78 @@ window.TrackerApp.Modules.dailyLog = (function () {
       </div>
     `;
 
-    // Bind live calculations
+    container.querySelector('#dl-go-market').onclick = () => window.TrackerApp.App.navigate('market');
+
     const mobTarget = container.querySelector('#dl-mob-target');
     const mobOffWrap = container.querySelector('#dl-mob-offname-wrap');
-    const mobH = container.querySelector('#dl-mob-h');
     const mobM = container.querySelector('#dl-mob-m');
-    const mobPay = container.querySelector('#dl-mob-pay');
-
     const pcGameEl = container.querySelector('#dl-pc-game');
-    const pcH = container.querySelector('#dl-pc-h');
     const pcM = container.querySelector('#dl-pc-m');
-    const pcPay = container.querySelector('#dl-pc-pay');
-
-    const ytH = container.querySelector('#dl-yt-h');
     const ytM = container.querySelector('#dl-yt-m');
-    const ytPay = container.querySelector('#dl-yt-pay');
-
-    const stH = container.querySelector('#dl-st-h');
     const stM = container.querySelector('#dl-st-m');
-    const stPay = container.querySelector('#dl-st-pay');
-
-    const vcH = container.querySelector('#dl-vc-h');
     const vcM = container.querySelector('#dl-vc-m');
     const duoStreak = container.querySelector('#dl-duo-streak');
     const duoLes = container.querySelector('#dl-duo-les');
     const duoQuest = container.querySelector('#dl-duo-quest');
 
-    function populatePay(selectEl, availMins, totalMins, cost, autoSelect) {
-      const canInv = totalMins > 0 && availMins >= totalMins;
-      const prev = selectEl.value;
-      selectEl.innerHTML = `
-        <option value="inventory" ${!canInv ? 'disabled' : ''}>Envanter (0 P) — Mevcut: ${C.formatMinutes(availMins)}</option>
-        <option value="balance">Bakiye (-${C.formatPoints(cost)})</option>
-      `;
-      selectEl.value = autoSelect ? (canInv ? 'inventory' : 'balance') : ((prev === 'inventory' && canInv) ? 'inventory' : 'balance');
+    function toMins(el) {
+      return Math.max(0, Math.round(parseFloat(el ? el.value : 0) || 0));
     }
 
-    function recalc(autoSelectPay) {
+    function recalc() {
       // 1. Mobile
       const isOff = mobTarget.value === '__offlist__';
       mobOffWrap.style.display = isOff ? '' : 'none';
-      const mMins = C.parseTotalMinutes(mobH.value, mobM.value);
-      const mRate = isOff ? set.mobileOffListHourlyCost : set.mobileActiveHourlyCost;
+      const mMins = toMins(mobM);
       const mAvail = Math.round(isOff ? (inv.mobile4x || 0) : (inv.mobile1x || 0));
-      const mCost = C.round2((mMins / 60) * mRate);
-      populatePay(mobPay, mAvail, mMins, mCost, autoSelectPay);
-      const mobDelta = (mMins > 0 && mobPay.value !== 'inventory') ? -mCost : 0;
-      container.querySelector('#dl-mob-badge').textContent = mMins > 0 && mobPay.value === 'inventory' ? `Envanter (-${C.formatMinutes(mMins)})` : C.formatPoints(mobDelta, true);
+      const mobBadge = container.querySelector('#dl-mob-badge');
+      if (mMins > 0 && mMins > mAvail) {
+        mobBadge.className = 'badge badge-red';
+        mobBadge.textContent = `Yetersiz Envanter (${mAvail} dk)`;
+      } else {
+        mobBadge.className = 'badge badge-cyan';
+        mobBadge.textContent = mMins > 0 ? `Envanterden -${mMins} dk` : '0 dk';
+      }
 
       // 2. PC
-      const pcMins = C.parseTotalMinutes(pcH.value, pcM.value);
+      const pcMins = toMins(pcM);
       const selectedPc = pcGames.find((g) => g.id === pcGameEl.value);
-      const pcRate = selectedPc ? window.TrackerApp.Modules.pcGames.getHourlyCost(selectedPc) : 0;
-      const pcCost = C.round2((pcMins / 60) * pcRate);
+      const pcBadge = container.querySelector('#dl-pc-badge');
       if (selectedPc && selectedPc.category === 'video') {
-        pcPay.innerHTML = '<option value="free">Video Amaçlı (0 P)</option>';
+        pcBadge.className = 'badge badge-cyan';
+        pcBadge.textContent = pcMins > 0 ? `Video (${pcMins} dk • 0 P)` : '0 dk';
       } else {
-        populatePay(pcPay, Math.round(inv.pcCasual || 0), pcMins, pcCost, autoSelectPay);
+        const pcAvail = Math.round(inv.pcCasual || 0);
+        if (pcMins > 0 && pcMins > pcAvail) {
+          pcBadge.className = 'badge badge-red';
+          pcBadge.textContent = `Yetersiz Envanter (${pcAvail} dk)`;
+        } else {
+          pcBadge.className = 'badge badge-cyan';
+          pcBadge.textContent = pcMins > 0 ? `Envanterden -${pcMins} dk` : '0 dk';
+        }
       }
-      const pcDelta = (pcMins > 0 && pcRate > 0 && pcPay.value === 'balance') ? -pcCost : 0;
-      container.querySelector('#dl-pc-badge').textContent = pcMins > 0 && pcPay.value === 'inventory' ? `Envanter (-${C.formatMinutes(pcMins)})` : C.formatPoints(pcDelta, true);
 
-      // 3. YouTube Watch (uses shared entertainmentWatch pool)
-      const ytMins = C.parseTotalMinutes(ytH.value, ytM.value);
-      const ytRate = set.youtubeWatchHourlyCost;
-      const ytCost = C.round2((ytMins / 60) * ytRate);
-      const totalEntMins = Math.round(inv.entertainmentWatch || 0);
-      populatePay(ytPay, totalEntMins, ytMins, ytCost, autoSelectPay);
-      const ytUsedInv = (ytMins > 0 && ytPay.value === 'inventory') ? ytMins : 0;
-      const ytDelta = (ytMins > 0 && ytPay.value !== 'inventory') ? -ytCost : 0;
-      container.querySelector('#dl-yt-badge').textContent = ytUsedInv > 0 ? `Eğlence Hakkı (-${C.formatMinutes(ytMins)})` : C.formatPoints(ytDelta, true);
-
-      // 4. Streaming & Mini Series (remaining shared entertainmentWatch pool)
-      const stMins = C.parseTotalMinutes(stH.value, stM.value);
-      const stCost = C.round2((stMins / 60) * set.streamingHourlyPoints);
-      const remEntMins = Math.max(0, totalEntMins - ytUsedInv);
-      populatePay(stPay, remEntMins, stMins, stCost, autoSelectPay);
-      const stDelta = (stMins > 0 && stPay.value !== 'inventory') ? -stCost : 0;
-      container.querySelector('#dl-st-badge').textContent = stMins > 0 && stPay.value === 'inventory' ? `Eğlence Hakkı (-${C.formatMinutes(stMins)})` : C.formatPoints(stDelta, true);
+      // 3 & 4. Entertainment (YouTube + Streaming/Mini shared)
+      const ytMins = toMins(ytM);
+      const stMins = toMins(stM);
+      const entAvail = Math.round(inv.entertainmentWatch || 0);
+      const ytBadge = container.querySelector('#dl-yt-badge');
+      const stBadge = container.querySelector('#dl-st-badge');
+      if (ytMins + stMins > entAvail) {
+        ytBadge.className = ytMins > 0 ? 'badge badge-red' : 'badge badge-cyan';
+        ytBadge.textContent = ytMins > 0 ? `Yetersiz Eğlence (${entAvail} dk)` : '0 dk';
+        stBadge.className = stMins > 0 ? 'badge badge-red' : 'badge badge-cyan';
+        stBadge.textContent = stMins > 0 ? `Yetersiz Eğlence (${entAvail} dk)` : '0 dk';
+      } else {
+        ytBadge.className = 'badge badge-cyan';
+        ytBadge.textContent = ytMins > 0 ? `Eğlence -${ytMins} dk` : '0 dk';
+        stBadge.className = 'badge badge-cyan';
+        stBadge.textContent = stMins > 0 ? `Eğlence -${stMins} dk` : '0 dk';
+      }
 
       // 5. Video Creator
-      const vcHrs = C.parseHoursMinutes(vcH.value, vcM.value);
-      const vcDelta = -C.round2(vcHrs * set.videoWorkHourlyPoints);
+      const vcMins = toMins(vcM);
+      const vcDelta = -C.round2((vcMins / 60) * set.videoWorkHourlyPoints);
       container.querySelector('#dl-vc-badge').textContent = C.formatPoints(vcDelta, true);
 
       // 6. Duolingo
@@ -339,20 +294,17 @@ window.TrackerApp.Modules.dailyLog = (function () {
       studyDelta = C.round2(studyDelta);
       container.querySelector('#dl-study-badge').textContent = C.formatPoints(studyDelta, true);
 
-      const net = C.round2(mobDelta + pcDelta + ytDelta + stDelta + vcDelta + duoDelta + studyDelta);
+      const net = C.round2(vcDelta + duoDelta + studyDelta);
       const netEl = container.querySelector('#dl-total-net');
       netEl.textContent = C.formatPoints(net, true);
       netEl.style.color = net > 0 ? 'var(--green)' : net < 0 ? 'var(--red)' : 'var(--cyan)';
     }
 
-    [mobTarget, mobH, mobM, pcGameEl, pcH, pcM, ytH, ytM, stH, stM, vcH, vcM, duoStreak, duoLes, duoQuest].forEach((el) => {
+    [mobTarget, mobM, pcGameEl, pcM, ytM, stM, vcM, duoStreak, duoLes, duoQuest].forEach((el) => {
       if (el) {
-        el.addEventListener('input', () => recalc(true));
-        el.addEventListener('change', () => recalc(true));
+        el.addEventListener('input', recalc);
+        el.addEventListener('change', recalc);
       }
-    });
-    [mobPay, pcPay, ytPay, stPay].forEach((el) => {
-      if (el) el.addEventListener('change', () => recalc(false));
     });
 
     container.querySelectorAll('[data-st-dec]').forEach((btn) => {
@@ -363,88 +315,87 @@ window.TrackerApp.Modules.dailyLog = (function () {
         const row = container.querySelector(`[data-study-row="${tid}"]`);
         row.querySelector('[data-st-dec="done"]').className = 'btn btn-xs' + (studyDecisions[tid] === 'done' ? ' btn-success' : '');
         row.querySelector('[data-st-dec="miss"]').className = 'btn btn-xs' + (studyDecisions[tid] === 'miss' ? ' btn-danger' : '');
-        recalc(false);
+        recalc();
       };
     });
 
-    recalc(true);
+    recalc();
 
     container.querySelector('#dl-submit-all').onclick = () => {
+      const mMins = toMins(mobM);
+      const pcMins = toMins(pcM);
+      const ytMins = toMins(ytM);
+      const stMins = toMins(stM);
+      const vcMins = toMins(vcM);
+
+      // Validate inventories BEFORE committing any row
+      const isOff = mobTarget.value === '__offlist__';
+      if (mMins > 0 && mMins > Math.round(isOff ? (inv.mobile4x || 0) : (inv.mobile1x || 0))) {
+        UI.toast('Mobil oyun için envanter hakkın yetersiz! Önce Marketten hak al.', 'danger', 4000);
+        return;
+      }
+      const selectedPc = pcGames.find((g) => g.id === pcGameEl.value);
+      if (pcMins > 0 && selectedPc && selectedPc.category !== 'video' && pcMins > Math.round(inv.pcCasual || 0)) {
+        UI.toast('PC keyfi oyun için envanter hakkın yetersiz! Önce Marketten hak al.', 'danger', 4000);
+        return;
+      }
+      if (ytMins + stMins > Math.round(inv.entertainmentWatch || 0)) {
+        UI.toast('YouTube + Dizi toplamı Eğlence Hakkından fazla! Önce Marketten hak al.', 'danger', 4000);
+        return;
+      }
+
       let actionsCount = 0;
 
-      // 1. Mobile
-      const mMins = C.parseTotalMinutes(mobH.value, mobM.value);
       if (mMins > 0) {
-        const isOff = mobTarget.value === '__offlist__';
         const offName = container.querySelector('#dl-mob-offname').value.trim() || 'Liste Harici Oyun';
         window.TrackerApp.Modules.mobileGames.logPlaySession({
           gameId: isOff ? null : mobTarget.value,
           offListName: offName,
           isOffList: isOff,
           minutes: mMins,
-          useInventory: mobPay.value === 'inventory',
           silent: true
         });
         actionsCount++;
       }
 
-      // 2. PC
-      const pcMins = C.parseTotalMinutes(pcH.value, pcM.value);
       if (pcMins > 0 && pcGameEl.value) {
         window.TrackerApp.Modules.pcGames.logPlaySession({
           gameId: pcGameEl.value,
           minutes: pcMins,
-          useInventory: pcPay.value === 'inventory',
           silent: true
         });
         actionsCount++;
       }
 
-      // 3. YouTube Watch
-      const ytMins = C.parseTotalMinutes(ytH.value, ytM.value);
       if (ytMins > 0) {
         window.TrackerApp.Modules.youtubeWatch.logWatchSession({
           minutes: ytMins,
-          useInventory: ytPay.value === 'inventory',
           note: 'Gün sonu girişi',
           silent: true
         });
         actionsCount++;
       }
 
-      // 4. Streaming & Mini Series
-      const stMins = C.parseTotalMinutes(stH.value, stM.value);
       if (stMins > 0) {
         const platId = container.querySelector('#dl-st-plat').value;
         if (platId === 'miniSeries') {
-          window.TrackerApp.Modules.miniSeries.logWatchSession({
-            minutes: stMins,
-            useInventory: stPay.value === 'inventory',
-            silent: true
-          });
+          window.TrackerApp.Modules.miniSeries.logWatchSession({ minutes: stMins, silent: true });
         } else {
-          window.TrackerApp.Modules.streaming.logWatchHours(platId, {
-            minutes: stMins,
-            useInventory: stPay.value === 'inventory',
-            silent: true
-          });
+          window.TrackerApp.Modules.streaming.logWatchHours(platId, { minutes: stMins, silent: true });
         }
         actionsCount++;
       }
 
-      // 5. Video Creator
-      const vcHrs = C.parseHoursMinutes(vcH.value, vcM.value);
-      if (vcHrs > 0) {
+      if (vcMins > 0) {
         window.TrackerApp.Modules.videoCreator.logWork({
           videoId: container.querySelector('#dl-vc-vid').value || null,
           workType: container.querySelector('#dl-vc-type').value,
-          hours: vcHrs,
+          hours: C.round2(vcMins / 60),
           silent: true
         });
         actionsCount++;
       }
 
-      // 6. Duolingo
       const dStreak = Math.max(0, parseInt(duoStreak.value, 10) || 0);
       if (dStreak > 0) {
         window.TrackerApp.Modules.duolingo.logStreakDay(dStreak, null, true);
@@ -461,7 +412,6 @@ window.TrackerApp.Modules.dailyLog = (function () {
         actionsCount++;
       }
 
-      // 7. Study tasks
       pendingStudy.forEach((t) => {
         if (studyDecisions[t.id] === 'done') {
           window.TrackerApp.Modules.study.completeTask(t.id, true);
