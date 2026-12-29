@@ -15,17 +15,22 @@ window.TrackerApp.Modules.mobileGames = (function () {
   }
 
   function logPlaySession(opts) {
-    // opts: { gameId (or null for offList), offListName, isOffList, hours, minutes, useInventory }
+    // opts: { gameId (or null for offList), offListName, isOffList, hours, minutes }
     const state = S.getState();
-    const set = state.settings;
     const totalMins = opts.minutes != null ? Math.round(Number(opts.minutes) || 0) : C.hoursToMinutes(opts.hours);
     const hours = C.round2(totalMins / 60);
-    if (totalMins <= 0) return { ok: false, error: 'Geçerli bir süre girin.' };
+    if (totalMins <= 0) return { ok: false, error: 'Geçerli bir dakika girin.' };
 
     const isOff = !!opts.isOffList;
-    const rate = isOff ? set.mobileOffListHourlyCost : set.mobileActiveHourlyCost;
     const invKey = isOff ? 'mobile4x' : 'mobile1x';
     const availableInvMins = Math.round(state.inventory[invKey] || 0);
+
+    if (availableInvMins < totalMins) {
+      return {
+        ok: false,
+        error: `Yetersiz envanter hakkı! Mevcut: ${C.formatMinutes(availableInvMins)}. Önce Market'ten 60 dk paket satın al.`
+      };
+    }
 
     let gameName = opts.offListName || 'Liste Harici Oyun';
     let gameObj = null;
@@ -37,16 +42,7 @@ window.TrackerApp.Modules.mobileGames = (function () {
       }
     }
 
-    let pointsDelta = 0;
-    let payNote = '';
-
-    if (opts.useInventory && availableInvMins >= totalMins) {
-      state.inventory[invKey] = Math.max(0, availableInvMins - totalMins);
-      payNote = ` (Envanterden -${C.formatMinutes(totalMins)})`;
-    } else {
-      pointsDelta = -C.round2((totalMins / 60) * rate);
-      state.mobileGames.stats.spentPoints = C.round2(state.mobileGames.stats.spentPoints + Math.abs(pointsDelta));
-    }
+    state.inventory[invKey] = Math.max(0, availableInvMins - totalMins);
 
     if (isOff) {
       state.mobileGames.stats.offListHours = C.round2(state.mobileGames.stats.offListHours + hours);
@@ -57,13 +53,13 @@ window.TrackerApp.Modules.mobileGames = (function () {
     const tag = isOff ? '[4x Liste Dışı] ' : '[1x Liste İçi] ';
     S.addTransaction({
       module: 'mobileGames',
-      description: `${tag}${gameName} — ${C.formatMinutes(totalMins)}${payNote}`,
-      points: pointsDelta,
-      type: pointsDelta < 0 ? (isOff ? 'penalty' : 'spend') : 'info',
+      description: `${tag}${gameName} — ${C.formatMinutes(totalMins)} (Envanterden -${C.formatMinutes(totalMins)})`,
+      points: 0,
+      type: 'info',
       silent: opts.silent
     });
 
-    return { ok: true, pointsDelta };
+    return { ok: true, pointsDelta: 0 };
   }
 
   function finishGame(gameId, customOffListName) {
@@ -284,8 +280,8 @@ window.TrackerApp.Modules.mobileGames = (function () {
         <div class="form-group">
           <label>Oyun Kaynağı</label>
           <select id="mg-play-mode">
-            <option value="active" ${!isOffDefault ? 'selected' : ''}>Aktif 15 Oyun Listesi (${set.mobileActiveHourlyCost} P / saat — 1x)</option>
-            <option value="offlist" ${isOffDefault ? 'selected' : ''}>Liste Harici Oyun Oynadım (${set.mobileOffListHourlyCost} P / saat — 4x CEZALI FİYAT)</option>
+            <option value="active" ${!isOffDefault ? 'selected' : ''}>Aktif 15 Oyun Listesi (1x Envanter: ${C.formatMinutes(state.inventory.mobile1x)})</option>
+            <option value="offlist" ${isOffDefault ? 'selected' : ''}>Liste Harici Oyun Oynadım (4x Envanter: ${C.formatMinutes(state.inventory.mobile4x)})</option>
           </select>
         </div>
         <div class="form-group" id="mg-active-select-wrap" style="${isOffDefault ? 'display:none;' : ''}">
@@ -295,74 +291,54 @@ window.TrackerApp.Modules.mobileGames = (function () {
           </select>
         </div>
         <div class="form-group" id="mg-offlist-name-wrap" style="${!isOffDefault ? 'display:none;' : ''}">
-          <label>Oynanan Liste Harici Oyun Adı <span class="badge badge-red">4x CEZALI FİYAT</span></label>
+          <label>Oynanan Liste Harici Oyun Adı <span class="badge badge-red">4x CEZALI</span></label>
           <input type="text" id="mg-offlist-name" placeholder="Örn: Clash Royale...">
         </div>
-        <div class="form-row">
-          <div class="form-group">
-            <label>Saat</label>
-            <input type="number" id="mg-play-hours" value="1" min="0" step="0.25">
-          </div>
-          <div class="form-group">
-            <label>Dakika (Opsiyonel)</label>
-            <input type="number" id="mg-play-mins" value="0" min="0" step="5">
-          </div>
-        </div>
         <div class="form-group">
-          <label>Ödeme Yöntemi</label>
-          <select id="mg-play-pay"></select>
+          <label>Süre (Dakika) *</label>
+          <input type="number" id="mg-play-mins" value="30" min="1" step="1" placeholder="Örn: 25">
+          <span class="help-text">Süre sadece Market'ten alınan envanter hakkından düşülür (1 dk = 1 P, Liste dışı 4 P).</span>
         </div>
-        <div id="mg-play-preview" class="preview-box danger"></div>
+        <div id="mg-play-preview" class="preview-box"></div>
       `,
       onOpen: ({ bodyEl }) => {
         const modeEl = bodyEl.querySelector('#mg-play-mode');
         const activeWrap = bodyEl.querySelector('#mg-active-select-wrap');
         const offWrap = bodyEl.querySelector('#mg-offlist-name-wrap');
-        const hoursEl = bodyEl.querySelector('#mg-play-hours');
         const minsEl = bodyEl.querySelector('#mg-play-mins');
-        const payEl = bodyEl.querySelector('#mg-play-pay');
         const previewEl = bodyEl.querySelector('#mg-play-preview');
 
-        function refreshPreview(autoSelectPay) {
+        function refreshPreview() {
           const isOff = modeEl.value === 'offlist';
           activeWrap.style.display = isOff ? 'none' : '';
           offWrap.style.display = isOff ? '' : 'none';
 
-          const totalMins = C.parseTotalMinutes(hoursEl.value, minsEl.value);
-          const rate = isOff ? set.mobileOffListHourlyCost : set.mobileActiveHourlyCost;
+          const totalMins = Math.max(0, Math.round(parseFloat(minsEl.value) || 0));
           const invKey = isOff ? 'mobile4x' : 'mobile1x';
           const availMins = Math.round(state.inventory[invKey] || 0);
           const canUseInv = totalMins > 0 && availMins >= totalMins;
-          const cost = C.round2((totalMins / 60) * rate);
 
-          const prevPay = payEl.value;
-          payEl.innerHTML = `
-            <option value="inventory" ${!canUseInv ? 'disabled' : ''}>Envanterdeki Haktan Düş (0 Puan) — Mevcut: ${C.formatMinutes(availMins)}</option>
-            <option value="balance">Doğrudan Bakiyeden Düş (-${C.formatPoints(cost)})</option>
-          `;
-          if (autoSelectPay) {
-            payEl.value = canUseInv ? 'inventory' : 'balance';
-          } else {
-            payEl.value = (prevPay === 'inventory' && canUseInv) ? 'inventory' : 'balance';
-          }
-
-          if (payEl.value === 'inventory' && canUseInv) {
+          if (canUseInv) {
             previewEl.className = 'preview-box success';
-            previewEl.innerHTML = `<span>Toplam Süre: <strong>${C.formatMinutes(totalMins)}</strong> (Envanterden -${C.formatMinutes(totalMins)})</span><strong class="text-green">0 P</strong>`;
+            previewEl.innerHTML = `<span>Envanterden düşülecek: <strong>${C.formatMinutes(totalMins)}</strong> (Kalan: ${C.formatMinutes(availMins - totalMins)})</span><strong class="text-green">✓ Hazır</strong>`;
           } else {
             previewEl.className = 'preview-box danger';
-            previewEl.innerHTML = `<span>Toplam Süre: <strong>${C.formatMinutes(totalMins)}</strong> (${isOff ? '4x Cezalı' : '1x Normal'})</span><strong class="text-red">-${C.formatPoints(cost)}</strong>`;
+            previewEl.innerHTML = `<span>Yetersiz Envanter! Mevcut: <strong>${C.formatMinutes(availMins)}</strong></span><strong class="text-red">Market'ten al</strong>`;
           }
         }
 
-        modeEl.addEventListener('change', () => refreshPreview(true));
-        hoursEl.addEventListener('input', () => refreshPreview(true));
-        minsEl.addEventListener('input', () => refreshPreview(true));
-        payEl.addEventListener('change', () => refreshPreview(false));
-        refreshPreview(true);
+        modeEl.addEventListener('change', refreshPreview);
+        minsEl.addEventListener('input', refreshPreview);
+        refreshPreview();
+        UI.focusMinuteInput(minsEl);
       },
       buttons: [
         { label: 'İptal', cls: 'btn' },
+        {
+          label: '🛒 Markete Git',
+          cls: 'btn btn-amber',
+          onClick: () => { window.TrackerApp.App.navigate('market'); }
+        },
         {
           label: 'Süreyi İşle',
           cls: 'btn btn-primary',
@@ -370,14 +346,10 @@ window.TrackerApp.Modules.mobileGames = (function () {
             const isOff = bodyEl.querySelector('#mg-play-mode').value === 'offlist';
             const gameId = bodyEl.querySelector('#mg-play-game').value;
             const offName = bodyEl.querySelector('#mg-offlist-name').value.trim();
-            const totalMins = C.parseTotalMinutes(
-              bodyEl.querySelector('#mg-play-hours').value,
-              bodyEl.querySelector('#mg-play-mins').value
-            );
-            const useInv = bodyEl.querySelector('#mg-play-pay').value === 'inventory';
+            const totalMins = Math.max(0, Math.round(parseFloat(bodyEl.querySelector('#mg-play-mins').value) || 0));
 
             if (totalMins <= 0) {
-              UI.toast('Süre 0’dan büyük olmalıdır.', 'danger');
+              UI.toast('Dakika 0’dan büyük olmalıdır.', 'danger');
               return false;
             }
             if (!isOff && !gameId) {
@@ -393,13 +365,14 @@ window.TrackerApp.Modules.mobileGames = (function () {
               gameId: isOff ? null : gameId,
               offListName: offName,
               isOffList: isOff,
-              minutes: totalMins,
-              useInventory: useInv
+              minutes: totalMins
             });
-            if (res.ok) {
-              UI.toast(`Mobil oyun süresi işlendi (${res.pointsDelta === 0 ? 'Envanterden 0 P' : C.formatPoints(res.pointsDelta, true)})`, res.pointsDelta < 0 ? 'warning' : 'success');
-              window.TrackerApp.App.refresh();
+            if (!res.ok) {
+              UI.toast(res.error, 'danger', 4500);
+              return false;
             }
+            UI.toast(`Mobil oyun süresi işlendi (-${C.formatMinutes(totalMins)} envanterden)`, 'success');
+            window.TrackerApp.App.refresh();
           }
         }
       ]
@@ -459,7 +432,8 @@ window.TrackerApp.Modules.mobileGames = (function () {
           <p class="page-subtitle">Telefondaki ${initialTotal} oyunu deneyimle, ilerleme durduğunda silip yer aç ve kümülatif bonus kazan.</p>
         </div>
         <div class="page-actions">
-          <button class="btn btn-primary" id="mg-btn-play">⏱️ Oyun Süresi Gir</button>
+          <button class="btn" id="mg-btn-fin">📊 Gelir/Gider</button>
+          <button class="btn btn-primary" id="mg-btn-play">⏱️ Süre Gir (Dk)</button>
           <button class="btn btn-danger" id="mg-btn-play-off">🔥 Liste Harici (4x)</button>
           <button class="btn btn-success" id="mg-btn-add">+ Aktif Listeye Ekle</button>
           <button class="btn btn-amber" id="mg-btn-finish-off">🏆 Liste Dışı Bitir & Sil</button>
@@ -481,9 +455,11 @@ window.TrackerApp.Modules.mobileGames = (function () {
         </div>
         ${UI.progressBar(pct)}
         <div class="flex flex-wrap gap-3 mt-2 help-text">
-          <span>Envanterdeki Mobil 1x Hakkı: <strong class="text-cyan">${C.formatMinutes(state.inventory.mobile1x)}</strong></span>
+          <span>Envanter Mobil 1x: <strong class="text-cyan">${C.formatMinutes(state.inventory.mobile1x)}</strong></span>
           <span>•</span>
-          <span>Envanterdeki Mobil 4x Hakkı: <strong class="text-amber">${C.formatMinutes(state.inventory.mobile4x)}</strong></span>
+          <span>Envanter Mobil 4x: <strong class="text-amber">${C.formatMinutes(state.inventory.mobile4x)}</strong></span>
+          <span>•</span>
+          <span>📅 Haftalık Görevler: <strong>${C.getCurrentWeekInfo().startStr} 00:00 – ${C.getCurrentWeekInfo().endStr} 23:59</strong> (${C.getCurrentWeekInfo().remainingText} kaldı) • Adetli görevler kalıcıdır</span>
         </div>
       </div>
 
@@ -495,6 +471,7 @@ window.TrackerApp.Modules.mobileGames = (function () {
       <div id="mg-tab-content"></div>
     `;
 
+    container.querySelector('#mg-btn-fin').onclick = () => UI.showModuleFinanceModal('mobileGames', 'Mobil Oyun Görevlisi');
     container.querySelector('#mg-btn-play').onclick = () => openPlaySessionModal(null, false);
     container.querySelector('#mg-btn-play-off').onclick = () => openPlaySessionModal(null, true);
     container.querySelector('#mg-btn-add').onclick = () => openAddEditGameModal(null);
@@ -556,7 +533,7 @@ window.TrackerApp.Modules.mobileGames = (function () {
                 return `
                   <div class="check-item" style="flex-wrap:wrap;">
                     <div style="flex:1;min-width:130px;">
-                      <strong>${C.escapeHtml(t.title)}</strong>
+                      <strong>${C.escapeHtml(t.title)}</strong> <span class="badge badge-cyan" style="font-size:10px;padding:1px 5px;">♾️ Kalıcı</span>
                       <div class="help-text">Toplam: <strong class="text-cyan">${cnt} ${C.escapeHtml(unit)}</strong> • +${C.formatPoints(t.points)} / ${C.escapeHtml(unit)}</div>
                     </div>
                     <div class="flex items-center gap-2 flex-wrap">
@@ -576,6 +553,7 @@ window.TrackerApp.Modules.mobileGames = (function () {
                     <span class="check-title">${C.escapeHtml(t.title)}</span>
                   </label>
                   <div class="flex items-center gap-2">
+                    <span class="badge badge-muted" style="font-size:10px;padding:1px 5px;">📅 Haftalık</span>
                     <span class="badge badge-green">+${C.formatPoints(t.points)}</span>
                     <button class="btn btn-xs" data-act="del-task" data-gid="${g.id}" data-tid="${t.id}">✕</button>
                   </div>
