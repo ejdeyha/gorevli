@@ -13,19 +13,16 @@ window.TrackerApp.Modules.miniSeries = (function () {
     if (totalMins <= 0) return { ok: false };
 
     const h = C.round2(totalMins / 60);
-    const rate = Number(state.settings.streamingHourlyPoints) || 10;
     const availInvMins = Math.round(state.inventory.entertainmentWatch || 0);
 
-    let pointsDelta = 0;
-    let payNote = '';
-    if (opts.useInventory && availInvMins >= totalMins) {
-      state.inventory.entertainmentWatch = Math.max(0, availInvMins - totalMins);
-      payNote = ` (Eğlence Hakkından -${C.formatMinutes(totalMins)})`;
-    } else {
-      pointsDelta = -C.round2((totalMins / 60) * rate);
-      state.miniSeries.stats.spentPoints = C.round2((state.miniSeries.stats.spentPoints || 0) + Math.abs(pointsDelta));
+    if (availInvMins < totalMins) {
+      return {
+        ok: false,
+        error: `Yetersiz Eğlence İçeriği hakkı! Mevcut: ${C.formatMinutes(availInvMins)}. Önce Market'ten 60 dk paket satın al.`
+      };
     }
 
+    state.inventory.entertainmentWatch = Math.max(0, availInvMins - totalMins);
     state.miniSeries.stats.watchHours = C.round2((state.miniSeries.stats.watchHours || 0) + h);
 
     let titleNote = '';
@@ -36,22 +33,21 @@ window.TrackerApp.Modules.miniSeries = (function () {
 
     S.addTransaction({
       module: 'miniSeries',
-      description: `Mini Dizi İzleme Süresi${titleNote} (${C.formatMinutes(totalMins)})${payNote}`,
-      points: pointsDelta,
-      type: pointsDelta < 0 ? 'spend' : 'info',
+      description: `Mini Dizi İzleme Süresi${titleNote} (${C.formatMinutes(totalMins)}) (Eğlence Hakkından -${C.formatMinutes(totalMins)})`,
+      points: 0,
+      type: 'info',
       silent: opts.silent
     });
 
-    return { ok: true, pointsDelta };
+    return { ok: true, pointsDelta: 0 };
   }
 
   function openWatchModal(preselectedItemId) {
     const state = S.getState();
-    const rate = Number(state.settings.streamingHourlyPoints) || 10;
     const availInvMins = Math.round(state.inventory.entertainmentWatch || 0);
 
     UI.openModal({
-      title: `Mini Dizi — İzleme Süresi Gir (-${rate} P / 60 dk)`,
+      title: 'Mini Dizi — İzleme Süresi Gir (Dk)',
       bodyHtml: `
         <div class="form-group">
           <label>Mini Dizi (Opsiyonel)</label>
@@ -60,67 +56,50 @@ window.TrackerApp.Modules.miniSeries = (function () {
             ${state.miniSeries.items.map((x) => `<option value="${x.id}" ${x.id === preselectedItemId ? 'selected' : ''}>${C.escapeHtml(x.title)}</option>`).join('')}
           </select>
         </div>
-        <div class="form-row">
-          <div class="form-group">
-            <label>Saat</label>
-            <input type="number" id="ms-w-hrs" value="0" min="0" step="0.25">
-          </div>
-          <div class="form-group">
-            <label>Dakika</label>
-            <input type="number" id="ms-w-mins" value="30" min="0" step="5">
-          </div>
-        </div>
         <div class="form-group">
-          <label>Ödeme Yöntemi</label>
-          <select id="ms-w-pay"></select>
+          <label>Süre (Dakika) *</label>
+          <input type="number" id="ms-w-mins" value="20" min="1" step="1" placeholder="Örn: 20">
+          <span class="help-text">Süre sadece Market'ten alınan Eğlence İçeriği hakkından düşülür (Mevcut: ${C.formatMinutes(availInvMins)}).</span>
         </div>
-        <div id="ms-w-preview" class="preview-box danger"></div>
+        <div id="ms-w-preview" class="preview-box"></div>
       `,
       onOpen: ({ bodyEl }) => {
-        const hEl = bodyEl.querySelector('#ms-w-hrs');
         const mEl = bodyEl.querySelector('#ms-w-mins');
-        const payEl = bodyEl.querySelector('#ms-w-pay');
         const prev = bodyEl.querySelector('#ms-w-preview');
-        function upd(autoPay) {
-          const totalMins = C.parseTotalMinutes(hEl.value, mEl.value);
-          const cost = C.round2((totalMins / 60) * rate);
+        function upd() {
+          const totalMins = Math.max(0, Math.round(parseFloat(mEl.value) || 0));
           const canInv = totalMins > 0 && availInvMins >= totalMins;
-          const prevPay = payEl.value;
-          payEl.innerHTML = `
-            <option value="inventory" ${!canInv ? 'disabled' : ''}>Eğlence İçeriği Hakkından Düş (0 P) — Mevcut: ${C.formatMinutes(availInvMins)}</option>
-            <option value="balance">Doğrudan Bakiyeden Düş (-${C.formatPoints(cost)})</option>
-          `;
-          payEl.value = autoPay ? (canInv ? 'inventory' : 'balance') : ((prevPay === 'inventory' && canInv) ? 'inventory' : 'balance');
-          if (payEl.value === 'inventory' && canInv) {
+          if (canInv) {
             prev.className = 'preview-box success';
-            prev.innerHTML = `<span>${C.formatMinutes(totalMins)} (Envanterden -${C.formatMinutes(totalMins)})</span><strong class="text-green">0 P</strong>`;
+            prev.innerHTML = `<span>Eğlence Hakkından düşülecek: <strong>${C.formatMinutes(totalMins)}</strong> (Kalan: ${C.formatMinutes(availInvMins - totalMins)})</span><strong class="text-green">✓ Hazır</strong>`;
           } else {
             prev.className = 'preview-box danger';
-            prev.innerHTML = `<span>${C.formatMinutes(totalMins)} (-${rate} P / 60 dk)</span><strong class="text-red">-${C.formatPoints(cost)}</strong>`;
+            prev.innerHTML = `<span>Yetersiz Eğlence Hakkı! Mevcut: <strong>${C.formatMinutes(availInvMins)}</strong></span><strong class="text-red">Market'ten al</strong>`;
           }
         }
-        hEl.oninput = () => upd(true);
-        mEl.oninput = () => upd(true);
-        payEl.onchange = () => upd(false);
-        upd(true);
+        mEl.oninput = upd;
+        upd();
+        UI.focusMinuteInput(mEl);
       },
       buttons: [
         { label: 'İptal', cls: 'btn' },
+        { label: '🛒 Markete Git', cls: 'btn btn-amber', onClick: () => { window.TrackerApp.App.navigate('market'); } },
         {
           label: 'Süreyi İşle',
-          cls: 'btn btn-danger',
+          cls: 'btn btn-primary',
           onClick: ({ bodyEl }) => {
-            const totalMins = C.parseTotalMinutes(bodyEl.querySelector('#ms-w-hrs').value, bodyEl.querySelector('#ms-w-mins').value);
-            if (totalMins <= 0) { UI.toast('Geçerli bir süre girin.', 'danger'); return false; }
+            const totalMins = Math.max(0, Math.round(parseFloat(bodyEl.querySelector('#ms-w-mins').value) || 0));
+            if (totalMins <= 0) { UI.toast('Geçerli bir dakika girin.', 'danger'); return false; }
             const res = logWatchSession({
               itemId: bodyEl.querySelector('#ms-w-item').value || null,
-              minutes: totalMins,
-              useInventory: bodyEl.querySelector('#ms-w-pay').value === 'inventory'
+              minutes: totalMins
             });
-            if (res.ok) {
-              UI.toast(`Mini dizi süresi işlendi (${res.pointsDelta === 0 ? 'Envanter 0 P' : C.formatPoints(res.pointsDelta, true)})`, res.pointsDelta < 0 ? 'warning' : 'success');
-              window.TrackerApp.App.refresh();
+            if (!res.ok) {
+              UI.toast(res.error, 'danger', 4500);
+              return false;
             }
+            UI.toast(`Mini dizi süresi işlendi (-${C.formatMinutes(totalMins)} eğlence hakkından)`, 'success');
+            window.TrackerApp.App.refresh();
           }
         }
       ]
@@ -246,7 +225,8 @@ window.TrackerApp.Modules.miniSeries = (function () {
           <p class="page-subtitle">İzleme süresi -${set.streamingHourlyPoints} P / 60 dk (Eğlence Hakkı: ${C.formatMinutes(state.inventory.entertainmentWatch)}) • Her bölüm +${set.miniSeriesPerEpisode} P • Seri bitirme +${set.miniSeriesFinishBonus} P.</p>
         </div>
         <div class="page-actions">
-          <button class="btn btn-primary" id="ms-btn-watch">⏱️ İzleme Süresi Gir</button>
+          <button class="btn" id="ms-btn-fin">📊 Gelir/Gider</button>
+          <button class="btn btn-primary" id="ms-btn-watch">⏱️ Süre Gir (Dk)</button>
           <button class="btn btn-success" id="ms-btn-add">+ Yeni Mini Dizi</button>
         </div>
       </div>
@@ -261,6 +241,7 @@ window.TrackerApp.Modules.miniSeries = (function () {
       <div id="ms-list"></div>
     `;
 
+    container.querySelector('#ms-btn-fin').onclick = () => UI.showModuleFinanceModal('miniSeries', 'Mini Dizi Görevlisi');
     container.querySelector('#ms-btn-watch').onclick = () => openWatchModal(null);
     container.querySelector('#ms-btn-add').onclick = () => openAddEditModal(null);
 
