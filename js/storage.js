@@ -51,6 +51,103 @@ window.TrackerApp.Storage = (function () {
       changed = true;
     }
 
+    // 3. Pricing v2 migration (1 dk = -1 P => 60 P/60dk, 4x => 240 P/60dk) + "Düzenlenme" diff entry
+    if (!rawParsed || !rawParsed.pricingV2Migrated) {
+      const set = s.settings || {};
+      if (set.mobileActiveHourlyCost === 10) set.mobileActiveHourlyCost = 60;
+      if (set.mobileOffListHourlyCost === 40) set.mobileOffListHourlyCost = 240;
+      if (set.pcCasualHourlyCost === 10) set.pcCasualHourlyCost = 60;
+      if (set.streamingHourlyPoints === 10) set.streamingHourlyPoints = 60;
+      if (set.youtubeWatchHourlyCost === 10) set.youtubeWatchHourlyCost = 60;
+      if (set.videoWorkHourlyPoints === 5) set.videoWorkHourlyPoints = 60;
+
+      // Scan historical time/ticket expenses and compute exact diff for "Düzenlenme"
+      const txs = Array.isArray(s.transactions) ? s.transactions : [];
+      let totalDiff = 0;
+      let affectedCount = 0;
+
+      txs.forEach((tx) => {
+        if (!tx || typeof tx.points !== 'number' || tx.points >= 0) return;
+        const desc = String(tx.description || '');
+        const absPts = Math.abs(tx.points);
+
+        // Skip penalties, custom market rewards, task reverts, or prior Düzenlenme
+        if (desc.includes('Düzenlenme') || desc.includes('Geri Alındı') || desc.includes('Market Ödülü')) return;
+        if (tx.type === 'penalty' && !desc.includes('[4x Liste Dışı]')) return;
+
+        // 1. Market system tickets (10 -> 60 or 40 -> 240 => 6x old, diff = 5x old)
+        if (desc.includes('Market Bilet Alımı')) {
+          totalDiff += absPts * 5;
+          affectedCount++;
+          return;
+        }
+        // 2. Mobile / PC / YouTube / Streaming / MiniSeries direct time logs (10 -> 60 or 40 -> 240 => diff = 5x old)
+        if (
+          desc.includes('[1x Liste İçi]') ||
+          desc.includes('[4x Liste Dışı]') ||
+          desc.includes('[Keyfi PC]') ||
+          desc.includes('YouTube İzleme:') ||
+          desc.includes('İzleme Süresi')
+        ) {
+          totalDiff += absPts * 5;
+          affectedCount++;
+          return;
+        }
+        // 3. Video production work duration (5 -> 60 => 12x old, diff = 11x old)
+        if (tx.module === 'videoCreator' && (desc.includes('Süresi [') || desc.includes('Emeği ['))) {
+          totalDiff += absPts * 11;
+          affectedCount++;
+        }
+      });
+
+      totalDiff = C.round2(totalDiff);
+      if (totalDiff > 0) {
+        s.balance = C.round2((s.balance || 0) - totalDiff);
+        s.transactions.unshift({
+          id: C.uid('tx_duz'),
+          timestamp: Date.now(),
+          dateStr: C.todayISO(),
+          module: 'system',
+          moduleLabel: 'Düzenlenme',
+          description: `Düzenlenme: Eski saat/bilet kayıtları yeni tarife (1 dk = -1 P) farkı (${affectedCount} kayıt)`,
+          points: -totalDiff,
+          type: 'spend'
+        });
+      }
+
+      s.pricingV2Migrated = true;
+      changed = true;
+    }
+
+    // 4. Weekly task cycle check (Monday 00:00 - Sunday 23:59)
+    // Counter tasks stay permanent; single tasks reset automatically on new week!
+    const curWeek = C.getCurrentWeekInfo().weekKey;
+    if (s.lastWeekKey && s.lastWeekKey !== curWeek) {
+      if (s.mobileGames && Array.isArray(s.mobileGames.active)) {
+        s.mobileGames.active.forEach((g) => {
+          (g.tasks || []).forEach((t) => {
+            if (t.type !== 'counter' && t.done) {
+              t.done = false;
+            }
+          });
+        });
+      }
+      if (s.pcGames && Array.isArray(s.pcGames.games)) {
+        s.pcGames.games.forEach((g) => {
+          (g.tasks || []).forEach((t) => {
+            if (t.type !== 'counter' && t.done) {
+              t.done = false;
+            }
+          });
+        });
+      }
+      s.lastWeekKey = curWeek;
+      changed = true;
+    } else if (!s.lastWeekKey) {
+      s.lastWeekKey = curWeek;
+      changed = true;
+    }
+
     return changed;
   }
 
