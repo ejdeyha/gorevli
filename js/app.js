@@ -369,8 +369,8 @@ window.TrackerApp.App = (function () {
             <div class="form-group"><label>Mobil Aktif Liste Limiti</label><input type="number" id="s-mob-max" value="${set.mobileMaxActive}" min="1"></div>
           </div>
           <div class="form-row">
-            <div class="form-group"><label>Mobil Liste İçi (P / saat)</label><input type="number" id="s-mob-1x" value="${set.mobileActiveHourlyCost}" min="0"></div>
-            <div class="form-group"><label>Mobil Liste Dışı 4x (P / saat)</label><input type="number" id="s-mob-4x" value="${set.mobileOffListHourlyCost}" min="0"></div>
+            <div class="form-group"><label>Mobil Liste İçi (P / 60 dk — 1 P/dk)</label><input type="number" id="s-mob-1x" value="${set.mobileActiveHourlyCost}" min="0"></div>
+            <div class="form-group"><label>Mobil Liste Dışı 4x (P / 60 dk — 4 P/dk)</label><input type="number" id="s-mob-4x" value="${set.mobileOffListHourlyCost}" min="0"></div>
           </div>
           <div class="form-row">
             <div class="form-group">
