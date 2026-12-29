@@ -241,7 +241,7 @@ window.TrackerApp.Modules.study = (function () {
     const rate = Number(state.settings.studyHourlyRate) || 20;
 
     UI.openModal({
-      title: 'Serbest Ders Çalışması Gir',
+      title: 'Serbest Ders Çalışması Gir (Dakika)',
       bodyHtml: `
         <div class="form-group">
           <label>Ders</label>
@@ -250,15 +250,9 @@ window.TrackerApp.Modules.study = (function () {
             ${state.study.courses.map((c) => `<option value="${c.id}">${C.escapeHtml(c.name)}</option>`).join('')}
           </select>
         </div>
-        <div class="form-row">
-          <div class="form-group">
-            <label>Saat</label>
-            <input type="number" id="sf-hrs" value="1" min="0" step="0.25">
-          </div>
-          <div class="form-group">
-            <label>Dakika</label>
-            <input type="number" id="sf-mins" value="0" min="0" step="5">
-          </div>
+        <div class="form-group">
+          <label>Çalışma Süresi (Dakika) *</label>
+          <input type="number" id="sf-mins" value="45" min="1" step="1" placeholder="Örn: 45">
         </div>
         <div class="form-group">
           <label>Not (Opsiyonel)</label>
@@ -267,16 +261,16 @@ window.TrackerApp.Modules.study = (function () {
         <div id="sf-preview" class="preview-box success"></div>
       `,
       onOpen: ({ bodyEl }) => {
-        const hEl = bodyEl.querySelector('#sf-hrs');
         const mEl = bodyEl.querySelector('#sf-mins');
         const prev = bodyEl.querySelector('#sf-preview');
         function upd() {
-          const hrs = C.parseHoursMinutes(hEl.value, mEl.value);
-          prev.innerHTML = `<span>${C.formatHours(hrs)} × ${rate} P/sa</span><strong class="text-green">+${C.formatPoints(hrs * rate)}</strong>`;
+          const mins = Math.max(0, Math.round(parseFloat(mEl.value) || 0));
+          const gain = C.round2((mins / 60) * rate);
+          prev.innerHTML = `<span>${C.formatMinutes(mins)} (${rate} P / 60 dk)</span><strong class="text-green">+${C.formatPoints(gain)}</strong>`;
         }
-        hEl.oninput = upd;
         mEl.oninput = upd;
         upd();
+        UI.focusMinuteInput(mEl);
       },
       buttons: [
         { label: 'İptal', cls: 'btn' },
@@ -284,11 +278,11 @@ window.TrackerApp.Modules.study = (function () {
           label: 'Çalışmayı Kaydet',
           cls: 'btn btn-success',
           onClick: ({ bodyEl }) => {
-            const hrs = C.parseHoursMinutes(bodyEl.querySelector('#sf-hrs').value, bodyEl.querySelector('#sf-mins').value);
-            if (hrs <= 0) { UI.toast('Geçerli bir süre girin.', 'danger'); return false; }
+            const mins = Math.max(0, Math.round(parseFloat(bodyEl.querySelector('#sf-mins').value) || 0));
+            if (mins <= 0) { UI.toast('Geçerli bir dakika girin.', 'danger'); return false; }
             const res = logFreeStudy(
               bodyEl.querySelector('#sf-course').value || null,
-              hrs,
+              C.round2(mins / 60),
               bodyEl.querySelector('#sf-note').value.trim()
             );
             if (res.ok) {
@@ -316,7 +310,8 @@ window.TrackerApp.Modules.study = (function () {
           <p class="page-subtitle">Tamamlanan görevlerden ödül puanı kazan, kaçırılan görevlerde ceza uygula, çalışma serini koru.</p>
         </div>
         <div class="page-actions">
-          <button class="btn btn-primary" id="st-btn-free">⏱️ Serbest Çalışma (+${state.settings.studyHourlyRate} P/sa)</button>
+          <button class="btn" id="st-btn-fin">📊 Gelir/Gider</button>
+          <button class="btn btn-primary" id="st-btn-free">⏱️ Serbest Çalışma (Dk)</button>
           <button class="btn btn-success" id="st-btn-task">+ Ders Görevi Ekle</button>
           <button class="btn" id="st-btn-courses">🏷️ Dersleri Yönet (${st.courses.length})</button>
         </div>
@@ -340,6 +335,7 @@ window.TrackerApp.Modules.study = (function () {
       <div id="st-task-list"></div>
     `;
 
+    container.querySelector('#st-btn-fin').onclick = () => UI.showModuleFinanceModal('study', 'Ders Görevlisi');
     container.querySelector('#st-btn-free').onclick = openFreeStudyModal;
     container.querySelector('#st-btn-task').onclick = openAddTaskModal;
     container.querySelector('#st-btn-courses').onclick = openCoursesModal;
