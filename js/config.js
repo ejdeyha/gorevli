@@ -20,35 +20,35 @@ window.TrackerApp.Config = (function () {
 
   const DEFAULT_SETTINGS = {
     soundEnabled: true,
-    // Mobil Oyun
+    // Mobil Oyun (1 dk = 1 P => 60 dk = 60 P; Liste dışı 4x => 60 dk = 240 P)
     mobileInitialGames: 152,
     mobileMaxActive: 15,
-    mobileActiveHourlyCost: 10,
-    mobileOffListHourlyCost: 40,
+    mobileActiveHourlyCost: 60,
+    mobileOffListHourlyCost: 240,
     mobileFinishMode: 'cumulative', // 'cumulative' (sıra × base) | 'fixed'
     mobileFinishBasePoints: 100,
-    // PC Oyun
-    pcCasualHourlyCost: 10,
+    // PC Oyun (1 dk = 1 P => 60 dk = 60 P)
+    pcCasualHourlyCost: 60,
     // Mini Dizi
     miniSeriesPerEpisode: 2,
     miniSeriesFinishBonus: 50,
-    // Streaming (Netflix, Prime, HBO)
-    streamingHourlyPoints: 10,
+    // Streaming (Netflix, Prime, Disney+) (1 dk = 1 P => 60 dk = 60 P)
+    streamingHourlyPoints: 60,
     streamingEpisodePoints: 5,
     streamingSeasonMultiplier: 10,
     streamingFinishMultiplier: 25,
     // Ders
     studyHourlyRate: 20,
-    // Video Üretimi
-    videoWorkHourlyPoints: 5,
+    // Video Üretimi (1 dk = 1 P => 60 dk = 60 P)
+    videoWorkHourlyPoints: 60,
     videoStatsViewsStep: 100,
     videoStatsViewsPoints: 1,
     videoStatsLikesStep: 10,
     videoStatsLikesPoints: 1,
     videoStatsCommentPoints: 2,
     videoStatsSubPoints: 5,
-    // YouTube İzleme
-    youtubeWatchHourlyCost: 10,
+    // YouTube & Eğlence İzleme (1 dk = 1 P => 60 dk = 60 P)
+    youtubeWatchHourlyCost: 60,
     // Duolingo
     duolingoLessonPoints: 10,
     duolingoDailyQuestPoints: 5,
@@ -62,40 +62,44 @@ window.TrackerApp.Config = (function () {
       name: '60 Dk Mobil Oyun Hakkı (Liste İçi - 1x)',
       icon: '📱',
       inventoryKey: 'mobile1x',
+      categoryModule: 'mobileGames',
       minutes: 60,
       priceSettingKey: 'mobileActiveHourlyCost',
-      defaultPrice: 10,
-      badge: '1x Normal'
+      defaultPrice: 60,
+      badge: '1x • 1 P/dk'
     },
     {
       id: 'ticket_mobile_4x',
       name: '60 Dk Mobil Oyun Hakkı (Liste Dışı - 4x)',
       icon: '🔥',
       inventoryKey: 'mobile4x',
+      categoryModule: 'mobileGames',
       minutes: 60,
       priceSettingKey: 'mobileOffListHourlyCost',
-      defaultPrice: 40,
-      badge: '4x Cezalı'
+      defaultPrice: 240,
+      badge: '4x • 4 P/dk'
     },
     {
       id: 'ticket_pc_casual',
       name: '60 Dk PC Keyfi Oyun Hakkı',
       icon: '🖥️',
       inventoryKey: 'pcCasual',
+      categoryModule: 'pcGames',
       minutes: 60,
       priceSettingKey: 'pcCasualHourlyCost',
-      defaultPrice: 10,
-      badge: 'PC Keyfi'
+      defaultPrice: 60,
+      badge: 'PC • 1 P/dk'
     },
     {
       id: 'ticket_entertainment',
       name: '60 Dk Eğlence İçeriği Tüketme Hakkı (YouTube, Dizi & Mini)',
       icon: '🍿',
       inventoryKey: 'entertainmentWatch',
+      categoryModule: 'youtubeWatch',
       minutes: 60,
       priceSettingKey: 'youtubeWatchHourlyCost',
-      defaultPrice: 10,
-      badge: 'Eğlence'
+      defaultPrice: 60,
+      badge: 'Eğlence • 1 P/dk'
     }
   ];
 
@@ -110,6 +114,8 @@ window.TrackerApp.Config = (function () {
       version: 1,
       inventoryUnit: 'minutes',
       entertainmentUnified: true,
+      pricingV2Migrated: true,
+      lastWeekKey: getCurrentWeekInfo().weekKey,
       balance: 0,
       settings: Object.assign({}, DEFAULT_SETTINGS),
       inventory: {
@@ -259,6 +265,33 @@ window.TrackerApp.Config = (function () {
     return Math.max(0, Math.round(h * 60 + m));
   }
 
+  function getCurrentWeekInfo(nowDate) {
+    const d = nowDate ? new Date(nowDate) : new Date();
+    const day = d.getDay(); // 0=Sun, 1=Mon, ..., 6=Sat
+    const diffToMon = (day === 0 ? -6 : 1 - day);
+    const monday = new Date(d.getFullYear(), d.getMonth(), d.getDate() + diffToMon, 0, 0, 0, 0);
+    const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6, 23, 59, 59, 999);
+
+    const y = monday.getFullYear();
+    const m = String(monday.getMonth() + 1).padStart(2, '0');
+    const dd = String(monday.getDate()).padStart(2, '0');
+    const weekKey = `${y}-${m}-${dd}`;
+
+    const msLeft = Math.max(0, sunday.getTime() - d.getTime());
+    const daysLeft = Math.floor(msLeft / 86400000);
+    const hoursLeft = Math.floor((msLeft % 86400000) / 3600000);
+    const minsLeft = Math.floor((msLeft % 3600000) / 60000);
+
+    return {
+      weekKey,
+      startMs: monday.getTime(),
+      endMs: sunday.getTime(),
+      startStr: formatDateTR(monday),
+      endStr: formatDateTR(sunday),
+      remainingText: daysLeft > 0 ? `${daysLeft} gün ${hoursLeft} sa` : `${hoursLeft} sa ${minsLeft} dk`
+    };
+  }
+
   function todayISO() {
     const d = new Date();
     const y = d.getFullYear();
@@ -325,6 +358,7 @@ window.TrackerApp.Config = (function () {
     formatMinutes,
     hoursToMinutes,
     parseTotalMinutes,
+    getCurrentWeekInfo,
     todayISO,
     formatDateTR,
     formatDateTimeTR,
