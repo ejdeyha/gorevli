@@ -23,6 +23,14 @@ window.TrackerApp.Modules.market = (function () {
 
     state.inventory[ticket.inventoryKey] = Math.round((state.inventory[ticket.inventoryKey] || 0) + addedMinutes);
     state.market.totalSpent = C.round2(state.market.totalSpent + totalCost);
+
+    // Count market time ticket purchase as expense in its target category too
+    if (ticket.inventoryKey === 'mobile1x' || ticket.inventoryKey === 'mobile4x') {
+      state.mobileGames.stats.spentPoints = C.round2((state.mobileGames.stats.spentPoints || 0) + totalCost);
+    } else if (ticket.inventoryKey === 'entertainmentWatch') {
+      state.youtubeWatch.stats.spentPoints = C.round2((state.youtubeWatch.stats.spentPoints || 0) + totalCost);
+    }
+
     state.market.purchases.unshift({
       id: C.uid('pur'),
       name: `${ticket.name} × ${count} (${C.formatMinutes(addedMinutes)})`,
@@ -35,7 +43,7 @@ window.TrackerApp.Modules.market = (function () {
     });
 
     S.addTransaction({
-      module: 'market',
+      module: ticket.categoryModule || 'market',
       description: `Market Bilet Alımı: ${ticket.name} (×${count}) → Envantere +${C.formatMinutes(addedMinutes)}`,
       points: -totalCost,
       type: 'spend'
@@ -149,6 +157,7 @@ window.TrackerApp.Modules.market = (function () {
           <p class="page-subtitle">Tüm sektörlerde minimum satın alım 1 saat (60 dk) olup haklar envanterinde dakika olarak birikir ve dakika bazlı düşülebilir.</p>
         </div>
         <div class="page-actions">
+          <button class="btn" id="mk-btn-fin">📊 Gelir/Gider</button>
           <button class="btn btn-success" id="mk-btn-add">+ Özel Ödül Ekle</button>
         </div>
       </div>
@@ -236,6 +245,7 @@ window.TrackerApp.Modules.market = (function () {
       </div>
     `;
 
+    container.querySelector('#mk-btn-fin').onclick = () => UI.showModuleFinanceModal('market', 'Market & Kişisel Ödüller');
     container.querySelector('#mk-btn-add').onclick = () => openAddRewardModal(null);
 
     container.querySelectorAll('[data-act="buy-ticket"]').forEach((b) => {
