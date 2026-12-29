@@ -242,6 +242,7 @@ window.TrackerApp.Modules.duolingo = (function () {
           <p class="page-subtitle">Manuel Seri Günü (+Seri No P) • Ders (+${lessonPts} P) • Günlük Görev (+${dailyQuestPts} P) • Ünite (No × ${unitMult} P) • Aylık Hedef (+${monthlyBonus} P)</p>
         </div>
         <div class="page-actions">
+          <button class="btn" id="duo-btn-fin">📊 Gelir/Gider</button>
           <button class="btn" id="duo-btn-langs">🌍 Dilleri Yönet</button>
         </div>
       </div>
@@ -355,6 +356,7 @@ window.TrackerApp.Modules.duolingo = (function () {
       S.save();
     };
 
+    container.querySelector('#duo-btn-fin').onclick = () => UI.showModuleFinanceModal('duolingo', 'Duolingo Görevlisi');
     container.querySelector('#duo-btn-langs').onclick = openLanguagesModal;
 
     // Streak preview & submit
