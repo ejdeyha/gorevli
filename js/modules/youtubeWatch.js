@@ -7,32 +7,28 @@ window.TrackerApp.Modules.youtubeWatch = (function () {
   const UI = window.TrackerApp.UI;
 
   function logWatchSession(opts) {
-    // opts: { hours, minutes, useInventory, note, silent }
+    // opts: { hours, minutes, note, silent }
     const state = S.getState();
     const totalMins = opts.minutes != null ? Math.round(Number(opts.minutes) || 0) : C.hoursToMinutes(opts.hours);
     const hours = C.round2(totalMins / 60);
-    if (totalMins <= 0) return { ok: false };
+    if (totalMins <= 0) return { ok: false, error: 'Geçerli bir dakika girin.' };
 
-    const rate = Number(state.settings.youtubeWatchHourlyCost) || 10;
     const availInvMins = Math.round(state.inventory.entertainmentWatch || 0);
-    let pointsDelta = 0;
-    let payNote = '';
-
-    if (opts.useInventory && availInvMins >= totalMins) {
-      state.inventory.entertainmentWatch = Math.max(0, availInvMins - totalMins);
-      payNote = ` (Eğlence Hakkından -${C.formatMinutes(totalMins)})`;
-    } else {
-      pointsDelta = -C.round2((totalMins / 60) * rate);
-      state.youtubeWatch.stats.spentPoints = C.round2(state.youtubeWatch.stats.spentPoints + Math.abs(pointsDelta));
+    if (availInvMins < totalMins) {
+      return {
+        ok: false,
+        error: `Yetersiz Eğlence İçeriği hakkı! Mevcut: ${C.formatMinutes(availInvMins)}. Önce Market'ten 60 dk paket satın al.`
+      };
     }
 
+    state.inventory.entertainmentWatch = Math.max(0, availInvMins - totalMins);
     state.youtubeWatch.stats.totalHours = C.round2(state.youtubeWatch.stats.totalHours + hours);
     state.youtubeWatch.logs.unshift({
       id: C.uid('ytw'),
       hours,
       minutes: totalMins,
-      pointsDelta,
-      usedInventory: payNote !== '',
+      pointsDelta: 0,
+      usedInventory: true,
       note: opts.note || '',
       dateStr: C.todayISO(),
       createdAt: Date.now()
@@ -40,13 +36,13 @@ window.TrackerApp.Modules.youtubeWatch = (function () {
 
     S.addTransaction({
       module: 'youtubeWatch',
-      description: `YouTube İzleme: ${C.formatMinutes(totalMins)}${opts.note ? ' — ' + opts.note : ''}${payNote}`,
-      points: pointsDelta,
-      type: pointsDelta < 0 ? 'spend' : 'info',
+      description: `YouTube İzleme: ${C.formatMinutes(totalMins)}${opts.note ? ' — ' + opts.note : ''} (Eğlence Hakkından -${C.formatMinutes(totalMins)})`,
+      points: 0,
+      type: 'info',
       silent: opts.silent
     });
 
-    return { ok: true, pointsDelta };
+    return { ok: true, pointsDelta: 0 };
   }
 
   function getPeriodHours() {
@@ -75,39 +71,35 @@ window.TrackerApp.Modules.youtubeWatch = (function () {
       <div class="page-header">
         <div class="page-title-wrap">
           <h1><span>▶️</span> YouTube İzleme Görevlisi</h1>
-          <p class="page-subtitle">YouTube tüketim süresini dengele: her 60 dk -${rate} P düşer (veya Eğlence İçeriği Tüketme Hakkından kullanılır).</p>
+          <p class="page-subtitle">YouTube tüketim süresi sadece Market'ten alınan Eğlence İçeriği hakkından dakika bazlı düşülür (1 dk = 1 P).</p>
+        </div>
+        <div class="page-actions">
+          <button class="btn" id="ytw-btn-fin">📊 Gelir/Gider</button>
+          <button class="btn btn-amber" id="ytw-btn-market">🛒 Marketten Hak Al</button>
         </div>
       </div>
 
       <div class="stats-grid">
         ${UI.statCard('Bugün İzlenen', C.formatHours(periods.todayH), 'Günlük tüketim', 'var(--amber)')}
         ${UI.statCard('Bu Hafta / Toplam', C.formatHours(periods.weekH), `Genel Toplam: ${C.formatHours(yt.stats.totalHours)}`, 'var(--cyan)', 'text-cyan')}
-        ${UI.statCard('Harcanan Puan', `-${C.formatPoints(yt.stats.spentPoints)}`, `Tarife: -${rate} P / 60 dk`, 'var(--red)', 'text-red')}
+        ${UI.statCard('Eğlence Gideri', `-${C.formatPoints(yt.stats.spentPoints)}`, `Tarife: -${rate} P / 60 dk (1 P/dk)`, 'var(--red)', 'text-red')}
         ${UI.statCard('Eğlence İçeriği Hakkı', C.formatMinutes(availInvMins), 'YouTube, Dizi & Mini ortak hak', 'var(--green)', 'text-green')}
       </div>
 
       <div class="card mb-4">
-        <div class="card-header"><h3 class="card-title">⏱️ YouTube İzleme Süresi Gir</h3></div>
+        <div class="card-header"><h3 class="card-title">⏱️ YouTube İzleme Süresi Gir (Dakika)</h3></div>
         <div class="form-row">
           <div class="form-group">
-            <label>Saat</label>
-            <input type="number" id="ytw-hrs" value="0" min="0" step="0.25">
-          </div>
-          <div class="form-group">
-            <label>Dakika</label>
-            <input type="number" id="ytw-mins" value="30" min="0" step="5">
-          </div>
-          <div class="form-group">
-            <label>Ödeme Yöntemi</label>
-            <select id="ytw-pay"></select>
+            <label>Süre (Dakika) *</label>
+            <input type="number" id="ytw-mins" value="30" min="1" step="1" placeholder="Örn: 25">
           </div>
           <div class="form-group">
             <label>Not (Opsiyonel)</label>
             <input type="text" id="ytw-note" placeholder="Örn: Akşam videoları...">
           </div>
         </div>
-        <div id="ytw-preview" class="preview-box danger mb-3"></div>
-        <button class="btn btn-danger" id="ytw-submit">Süreyi İşle</button>
+        <div id="ytw-preview" class="preview-box mb-3"></div>
+        <button class="btn btn-primary" id="ytw-submit">Süreyi İşle</button>
       </div>
 
       <div class="card">
@@ -140,45 +132,38 @@ window.TrackerApp.Modules.youtubeWatch = (function () {
       </div>
     `;
 
-    const hEl = container.querySelector('#ytw-hrs');
+    container.querySelector('#ytw-btn-fin').onclick = () => UI.showModuleFinanceModal('youtubeWatch', 'YouTube & Eğlence');
+    container.querySelector('#ytw-btn-market').onclick = () => window.TrackerApp.App.navigate('market');
+
     const mEl = container.querySelector('#ytw-mins');
-    const payEl = container.querySelector('#ytw-pay');
     const prevEl = container.querySelector('#ytw-preview');
 
-    function updatePreview(autoPay) {
-      const totalMins = C.parseTotalMinutes(hEl.value, mEl.value);
+    function updatePreview() {
+      const totalMins = Math.max(0, Math.round(parseFloat(mEl.value) || 0));
       const canInv = totalMins > 0 && availInvMins >= totalMins;
-      const cost = C.round2((totalMins / 60) * rate);
-      const prev = payEl.value;
-      payEl.innerHTML = `
-        <option value="inventory" ${!canInv ? 'disabled' : ''}>Eğlence İçeriği Hakkından Düş (0 P) — Mevcut: ${C.formatMinutes(availInvMins)}</option>
-        <option value="balance">Doğrudan Bakiyeden Düş (-${C.formatPoints(cost)})</option>
-      `;
-      payEl.value = autoPay ? (canInv ? 'inventory' : 'balance') : ((prev === 'inventory' && canInv) ? 'inventory' : 'balance');
-      if (payEl.value === 'inventory' && canInv) {
+      if (canInv) {
         prevEl.className = 'preview-box success mb-3';
-        prevEl.innerHTML = `<span>${C.formatMinutes(totalMins)} YouTube İzleme (Envanterden -${C.formatMinutes(totalMins)})</span><strong class="text-green">0 P</strong>`;
+        prevEl.innerHTML = `<span>Eğlence Hakkından düşülecek: <strong>${C.formatMinutes(totalMins)}</strong> (Kalan: ${C.formatMinutes(availInvMins - totalMins)})</span><strong class="text-green">✓ Hazır</strong>`;
       } else {
         prevEl.className = 'preview-box danger mb-3';
-        prevEl.innerHTML = `<span>${C.formatMinutes(totalMins)} (-${rate} P / 60 dk)</span><strong class="text-red">-${C.formatPoints(cost)}</strong>`;
+        prevEl.innerHTML = `<span>Yetersiz Eğlence Hakkı! Mevcut: <strong>${C.formatMinutes(availInvMins)}</strong></span><strong class="text-red">Market'ten al</strong>`;
       }
     }
 
-    hEl.oninput = () => updatePreview(true);
-    mEl.oninput = () => updatePreview(true);
-    payEl.onchange = () => updatePreview(false);
-    updatePreview(true);
+    mEl.oninput = updatePreview;
+    updatePreview();
 
     container.querySelector('#ytw-submit').onclick = () => {
-      const totalMins = C.parseTotalMinutes(hEl.value, mEl.value);
-      if (totalMins <= 0) { UI.toast('Geçerli bir süre girin.', 'danger'); return; }
-      const useInv = payEl.value === 'inventory';
+      const totalMins = Math.max(0, Math.round(parseFloat(mEl.value) || 0));
+      if (totalMins <= 0) { UI.toast('Geçerli bir dakika girin.', 'danger'); return; }
       const note = container.querySelector('#ytw-note').value.trim();
-      const res = logWatchSession({ minutes: totalMins, useInventory: useInv, note });
-      if (res.ok) {
-        UI.toast(`YouTube süresi işlendi (${res.pointsDelta === 0 ? 'Envanter 0 P' : C.formatPoints(res.pointsDelta)})`, res.pointsDelta < 0 ? 'warning' : 'success');
-        window.TrackerApp.App.refresh();
+      const res = logWatchSession({ minutes: totalMins, note });
+      if (!res.ok) {
+        UI.toast(res.error, 'danger', 4500);
+        return;
       }
+      UI.toast(`YouTube süresi işlendi (-${C.formatMinutes(totalMins)} eğlence hakkından)`, 'success');
+      window.TrackerApp.App.refresh();
     };
 
     container.querySelectorAll('[data-yt-undo]').forEach((b) => {
