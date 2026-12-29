@@ -97,6 +97,75 @@ window.TrackerApp.UI = (function () {
     return `<div class="progress-wrap"><div class="progress-fill ${colorClass || ''}" style="width:${pct}%"></div></div>`;
   }
 
+  function focusMinuteInput(el) {
+    if (!el) return;
+    setTimeout(() => {
+      try {
+        el.focus();
+        el.select();
+      } catch (e) {}
+    }, 30);
+  }
+
+  function showModuleFinanceModal(moduleIdOrList, title) {
+    const S = window.TrackerApp.Storage;
+    const state = S.getState();
+    const ids = Array.isArray(moduleIdOrList) ? moduleIdOrList : [moduleIdOrList];
+    const week = C.getCurrentWeekInfo();
+
+    const matched = (state.transactions || []).filter((tx) => ids.includes(tx.module));
+    let totalIn = 0, totalOut = 0, weekIn = 0, weekOut = 0;
+
+    matched.forEach((tx) => {
+      const p = Number(tx.points) || 0;
+      const inWeek = tx.timestamp >= week.startMs && tx.timestamp <= week.endMs;
+      if (p > 0) {
+        totalIn += p;
+        if (inWeek) weekIn += p;
+      } else if (p < 0) {
+        totalOut += Math.abs(p);
+        if (inWeek) weekOut += Math.abs(p);
+      }
+    });
+
+    totalIn = C.round2(totalIn);
+    totalOut = C.round2(totalOut);
+    const totalNet = C.round2(totalIn - totalOut);
+    weekIn = C.round2(weekIn);
+    weekOut = C.round2(weekOut);
+    const weekNet = C.round2(weekIn - weekOut);
+
+    openModal({
+      title: `📊 ${title} — Gelir / Gider Özeti`,
+      large: true,
+      bodyHtml: `
+        <div class="stats-grid mb-3">
+          ${statCard('Toplam Gelir', `+${C.formatPoints(totalIn)}`, `Bu hafta: +${C.formatPoints(weekIn)}`, 'var(--green)', 'text-green')}
+          ${statCard('Toplam Gider / Ceza', `-${C.formatPoints(totalOut)}`, `Bu hafta: -${C.formatPoints(weekOut)}`, 'var(--red)', 'text-red')}
+          ${statCard('Net Puan', C.formatPoints(totalNet, true), `Bu hafta: ${C.formatPoints(weekNet, true)}`, totalNet >= 0 ? 'var(--cyan)' : 'var(--red)', totalNet >= 0 ? 'text-cyan' : 'text-red')}
+        </div>
+        <div class="help-text mb-2">Aktif Hafta: <strong>${week.startStr} 00:00 – ${week.endStr} 23:59</strong> (${matched.length} kayıt)</div>
+        ${matched.length ? `
+          <div class="table-wrap" style="max-height:320px;overflow-y:auto;">
+            <table>
+              <thead><tr><th>Tarih</th><th>İşlem</th><th>Puan</th></tr></thead>
+              <tbody>
+                ${matched.slice(0, 40).map((tx) => `
+                  <tr>
+                    <td>${C.formatDateTimeTR(tx.timestamp)}</td>
+                    <td>${C.escapeHtml(tx.description)}</td>
+                    <td class="${tx.points > 0 ? 'text-green' : tx.points < 0 ? 'text-red' : 'text-muted'}"><strong>${C.formatPoints(tx.points, true)}</strong></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : '<div class="help-text">Bu kategoriye ait henüz gelir/gider kaydı yok.</div>'}
+      `,
+      buttons: [{ label: 'Kapat', cls: 'btn btn-primary' }]
+    });
+  }
+
   function initGlobalKeys() {
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') closeModal();
@@ -110,6 +179,8 @@ window.TrackerApp.UI = (function () {
     confirm,
     statCard,
     progressBar,
+    focusMinuteInput,
+    showModuleFinanceModal,
     initGlobalKeys
   };
 })();
